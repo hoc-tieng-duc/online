@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeutschMeister — Học tiếng Đức</title>
+  <link rel="stylesheet" href="css/style.css?v=1797866251">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header id="topbar">
+    <div class="bar">
+      <a class="logo" href="#" onclick="go(S.user ? 'dashboard' : 'landing'); return false;">
+        <span class="flag"></span><span id="siteName"></span>
+      </a>
+      <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
+      <nav id="nav"></nav>
+    </div>
+  </header>
+
+  <main id="app"><div class="center-load"><div class="spinner"></div></div></main>
+
+  <button id="fbBtn" onclick="openFeedback()" title="Góp ý & Báo lỗi">💬 Góp ý</button>
+  <div id="modalWrap" class="modal-wrap hidden" onclick="if(event.target===this) closeModal()">
+    <div class="modal" id="modal"></div>
+  </div>
+  <div id="popover" class="popover hidden"></div>
+  <div id="toast"></div>
+
+  <script src="config.js?v=1797866251"></script>
+  <script src="js/core.js?v=1797866251"></script>
+  <script src="js/learn.js?v=1797866251"></script>
+  <script src="js/ai.js?v=1797866251"></script>
+  <script src="js/admin.js?v=1797866251"></script>
+</body>
+</html>
