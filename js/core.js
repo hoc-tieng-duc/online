@@ -1,0 +1,575 @@
+/* =====================================================================
+ * JsCore — trạng thái, gọi API, định tuyến, tiện ích giao diện,
+ * trang chủ, bản đồ khóa học, đăng nhập/đăng ký, dashboard, tài khoản,
+ * nâng cấp VIP, góp ý, bài test đầu vào.
+ * ===================================================================== */
+
+var LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+var S = {
+  token: store('dm_token') || '', user: null, stats: null, srs: {}, today: 0, info: null,
+  route: '', params: {}, cache: {}, level: store('dm_level') || 'A1'
+};
+var app = document.getElementById('app');
+
+function store(k, v) {
+  try {
+    if (v === undefined) return localStorage.getItem(k);
+    if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+  } catch (e) { return null; }
+}
+
+/* ---------------- Gọi API backend ---------------- */
+/* Chạy trong Apps Script → google.script.run; chạy trên GitHub Pages → fetch tới window.API_URL (config.js) */
+function call(action, payload) {
+  return new Promise(function (resolve, reject) {
+    var done = function (r) {
+      if (r && r.ok) return resolve(r.data);
+      if (r && r.code === 'AUTH' && S.token) { clearSession(); go('login'); }
+      reject(new Error(r && r.error ? r.error : 'Có lỗi xảy ra'));
+    };
+    var fail = function (e) { reject(new Error(e && e.message ? e.message : 'Không kết nối được máy chủ')); };
+    if (window.google && google.script && google.script.run) {
+      google.script.run.withSuccessHandler(done).withFailureHandler(fail).api(action, payload || {}, S.token);
+      return;
+    }
+    if (!window.API_URL) return fail(new Error('Chưa cấu hình API_URL trong file config.js'));
+    fetch(window.API_URL, {
+      method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn: 'api', action: action, payload: payload || {}, token: S.token })
+    }).then(function (res) { return res.json(); }).then(done).catch(function () { fail(new Error('Không kết nối được máy chủ. Kiểm tra mạng hoặc API_URL trong config.js.')); });
+  });
+}
+
+/* ---------------- Tiện ích ---------------- */
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function jsq(s) { return esc(JSON.stringify(String(s == null ? '' : s))); } // chuỗi an toàn trong onclick="..."
+function $(id) { return document.getElementById(id); }
+/* Ghi HTML vào phần tử nếu còn tồn tại (người dùng có thể đã chuyển trang khi dữ liệu về) */
+function setHtml(id, h) { var el = $(id); if (el) el.innerHTML = h; return el; }
+function fmtVnd(n) { return Number(n || 0).toLocaleString('vi-VN') + 'đ'; }
+function fmtDate(s, withTime) {
+  if (!s) return '';
+  var d = new Date(s); if (isNaN(d)) return String(s);
+  var p = function (n) { return ('0' + n).slice(-2); };
+  return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + (withTime ? ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) : '');
+}
+function vnDay() { return Math.floor((Date.now() + 7 * 3600000) / 86400000); }
+function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+function normText(s) { return String(s || '').toLowerCase().replace(/[.,!?;:„“"'()\-–]/g, ' ').replace(/\s+/g, ' ').trim(); }
+function artClass(a) { a = String(a || '').toLowerCase(); return a === 'der' || a === 'die' || a === 'das' ? a : ''; }
+
+/* ---------------- Bản dịch tiếng Việt (ẩn/hiện ngay trên trình duyệt, không gọi máy chủ) ---------------- */
+var TR_LABEL = '🇻🇳 Hiện bản dịch', TR_HIDE = 'Ẩn bản dịch';
+/* trBox(vi, block): nút + đoạn dịch đang ẩn. block=true → đoạn dịch xuống dòng riêng, giữ xuống dòng */
+function trBox(vi, block) {
+  if (vi === undefined || vi === null || String(vi).trim() === '') return '';
+  return '<span class="tr-wrap' + (block ? ' block' : '') + '"><button type="button" class="tr-btn" onclick="event.stopPropagation();toggleTr(this)">' + TR_LABEL + '</button>' +
+    '<span class="tr-text' + (trAuto() ? '' : ' hidden') + '">' + esc(vi) + '</span></span>';
+}
+function toggleTr(btn, show) {
+  var t = btn.nextElementSibling; if (!t) return;
+  if (show === undefined) show = t.classList.contains('hidden');
+  t.classList.toggle('hidden', !show);
+  btn.textContent = show ? TR_HIDE : TR_LABEL;
+}
+/* Ghép câu hỏi + đáp án dịch thành 1 dòng: "Câu hỏi — A: … · B: …" */
+function trQ(q) {
+  if (!q) return '';
+  var opts = q.options_vi && q.options_vi.length ? q.options_vi.map(function (o, j) { return String.fromCharCode(65 + j) + ': ' + o; }).join(' · ') : '';
+  var t = [q.q_vi || '', opts].filter(String).join(' — ');
+  return trBox(t);
+}
+/* Nút hiện/ẩn tất cả bản dịch trong trang + ghi nhớ lựa chọn "luôn hiện" */
+function trAuto() { return store('dm_tr_auto') === '1'; }
+function trAllBar() {
+  return '<div class="tr-bar">' + trAllBtn('🇻🇳 Hiện tất cả bản dịch') +
+    '<label class="small" style="margin:0"><input type="checkbox" ' + (trAuto() ? 'checked ' : '') + 'onchange="store(\'dm_tr_auto\', this.checked ? \'1\' : null);toggleAllTr(this.checked)"> Luôn hiện bản dịch</label></div>';
+}
+function toggleAllTr(show) {
+  document.querySelectorAll('#app .tr-btn:not(.qtr-btn), #modal .tr-btn:not(.qtr-btn)').forEach(function (b) { toggleTr(b, show); });
+  document.querySelectorAll('#app .qtr, #modal .qtr').forEach(function (e) { e.classList.toggle('hidden', !show); });
+  document.querySelectorAll('#app .qtr-btn, #modal .qtr-btn').forEach(function (b) { b.textContent = show ? QTR_HIDE : QTR_SHOW; });
+  document.querySelectorAll('#app .tr-all, #modal .tr-all').forEach(function (b) { trAllLabel(b, show); });
+}
+/* Nút bật/tắt tất cả bản dịch: đang ẩn → "Hiện …", bấm xong thành "Ẩn bản dịch" và ngược lại */
+var QTR_SHOW = '🇻🇳 Dịch', QTR_HIDE = '🙈 Ẩn dịch';
+function trAllBtn(label, cls) {
+  var on = trAuto();
+  return '<button type="button" class="btn sm tr-all ' + (cls || 'light') + (on ? ' on' : '') + '" data-l="' + esc(label) + '" onclick="toggleAllTr(!this.classList.contains(\'on\'))">' + (on ? '🙈 Ẩn bản dịch' : esc(label)) + '</button>';
+}
+function trAllLabel(b, show) { b.classList.toggle('on', show); b.textContent = show ? '🙈 Ẩn bản dịch' : (b.getAttribute('data-l') || TR_LABEL); }
+/* Giữ bố cục vừa màn hình khi đổi kích thước / xoay điện thoại */
+window.addEventListener('resize', function () {
+  if (!window.setFit) return;
+  var splitPage = document.querySelector('#app .fit-desk') || (document.querySelector('#app .exam-wrap') && window.EXAM && !EXAM.done);
+  if (splitPage) setFit(window.innerWidth > 860);
+  else if (document.body.classList.contains('fit')) setFit(true);
+});
+
+function toast(msg, type) {
+  var t = document.createElement('div');
+  t.className = 'toast ' + (type || '');
+  t.textContent = msg;
+  $('toast').appendChild(t);
+  setTimeout(function () { t.remove(); }, type === 'err' ? 5000 : 3000);
+}
+function errToast(e) { toast(e && e.message ? e.message : String(e), 'err'); }
+
+function modal(html, wide) {
+  $('modal').className = 'modal' + (wide ? ' wide' : '');
+  $('modal').innerHTML = '<button class="x" onclick="closeModal()">×</button>' + html;
+  $('modalWrap').classList.remove('hidden');
+}
+function closeModal() { $('modalWrap').classList.add('hidden'); $('modal').innerHTML = ''; }
+function loading(target) { (target || app).innerHTML = '<div class="center-load"><div class="spinner"></div></div>'; }
+function busy(btn, on, text) {
+  if (!btn) return;
+  if (on) { btn.dataset.t = btn.innerHTML; btn.disabled = true; btn.innerHTML = text || 'Đang xử lý…'; }
+  else { btn.disabled = false; if (btn.dataset.t) btn.innerHTML = btn.dataset.t; }
+}
+function copyText(t) {
+  var done = function () { toast('Đã sao chép: ' + t, 'ok'); };
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, function () { prompt('Sao chép:', t); });
+  else prompt('Sao chép:', t);
+}
+
+/* ---------------- Phát âm (giọng de-DE của trình duyệt) ---------------- */
+var VOICES = [];
+function loadVoices() { if (window.speechSynthesis) VOICES = speechSynthesis.getVoices().filter(function (v) { return /^de/i.test(v.lang); }); }
+if (window.speechSynthesis) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+function speak(text, rate, voiceIdx, onend) {
+  if (!window.speechSynthesis) { toast('Trình duyệt không hỗ trợ phát âm.', 'err'); return; }
+  var u = new SpeechSynthesisUtterance(String(text));
+  u.lang = 'de-DE'; u.rate = rate || 0.95;
+  if (VOICES.length) u.voice = VOICES[(voiceIdx || 0) % VOICES.length];
+  if (onend) { u.onend = onend; u.onerror = onend; }
+  speechSynthesis.speak(u);
+}
+function stopSpeak() { if (window.speechSynthesis) speechSynthesis.cancel(); }
+function speakBtn(text) { return '<button class="speak" title="Nghe" onclick="event.stopPropagation();speak(' + jsq(text) + ')">🔊</button>'; }
+function playWord(v) {
+  if (v.audio_url) { new Audio(v.audio_url).play().catch(function () { speak((v.article ? v.article + ' ' : '') + v.word); }); }
+  else speak((v.article ? v.article + ' ' : '') + v.word);
+}
+
+/* ---------------- Định tuyến ---------------- */
+// Tên hàm (gọi qua window[...] vì các hàm nằm ở nhiều thẻ <script> khác nhau)
+var ROUTES = {
+  landing: 'viewLanding', map: 'viewMap', login: 'viewLogin', register: 'viewRegister', forgot: 'viewForgot',
+  dashboard: 'viewDashboard', vocab: 'viewVocab', grammar: 'viewGrammar', verbs: 'viewVerbs',
+  lesen: 'viewLesen', hoeren: 'viewHoeren', schreiben: 'viewSchreiben', sprechen: 'viewSprechen', exams: 'viewExams', ai: 'viewAi', vip: 'viewVip',
+  account: 'viewAccount', placement: 'viewPlacement', admin: 'viewAdmin'
+};
+var PUBLIC = ['landing', 'map', 'login', 'register', 'forgot'];
+
+function go(route, params) {
+  stopSpeak(); hidePopover(); clearTimers();
+  if (window.stopAllTalk) stopAllTalk();
+  if (window.setFit) setFit(false);
+  if (PUBLIC.indexOf(route) < 0 && !S.user) { S.after = { route: route, params: params }; route = 'login'; }
+  if (route === 'admin' && (!S.user || S.user.role !== 'ADMIN')) route = 'dashboard';
+  S.route = route; S.params = params || {};
+  renderNav();
+  window.scrollTo(0, 0);
+  $('nav').classList.remove('open');
+  try { (window[ROUTES[route]] || viewLanding)(S.params); } catch (e) { console.error(e); app.innerHTML = '<div class="card">Lỗi hiển thị: ' + esc(e.message) + '</div>'; }
+  try { if (window.google && google.script && google.script.history) google.script.history.replace(null, { r: route }, route); } catch (e) { }
+}
+function toggleNav() { $('nav').classList.toggle('open'); }
+
+var TIMERS = [];
+function addTimer(id) { TIMERS.push(id); return id; }
+function clearTimers() { TIMERS.forEach(function (t) { clearInterval(t); clearTimeout(t); }); TIMERS = []; }
+
+function renderNav() {
+  $('siteName').textContent = (S.info && S.info.site_name) || window.SITE_NAME || 'DeutschMeister';
+  var a = function (r, label, cls) { return '<a href="#" class="' + (S.route === r ? 'active ' : '') + (cls || '') + '" onclick="go(\'' + r + '\');return false;">' + label + '</a>'; };
+  var h = '';
+  if (!S.user) {
+    h = a('landing', 'Trang chủ') + a('map', 'Bản đồ khóa học') + '<a href="#" onclick="scrollToPricing();return false;">Bảng giá</a>' + a('login', 'Đăng nhập') + a('register', 'Đăng ký miễn phí', 'vip');
+  } else {
+    h = a('dashboard', '🏠 Tổng quan') + a('vocab', 'Từ vựng') + a('grammar', 'Ngữ pháp') + a('verbs', 'Động từ') +
+      a('lesen', 'Đọc') + a('hoeren', 'Nghe') + a('sprechen', 'Nói') + a('schreiben', 'Viết') + a('exams', 'Luyện thi') + a('ai', '🤖 Trợ lý AI') + a('map', 'Bản đồ') +
+      (S.user.plan === 'VIP' ? '' : a('vip', '⭐ Nâng cấp VIP', 'vip')) +
+      (S.user.role === 'ADMIN' ? a('admin', '⚙️ Admin', 'admin') : '') + a('account', '👤 ' + esc(String(S.user.full_name || '').split(' ').pop()));
+  }
+  $('nav').innerHTML = h;
+}
+function scrollToPricing() { if (S.route !== 'landing') go('landing'); setTimeout(function () { var p = $('pricing'); if (p) p.scrollIntoView({ behavior: 'smooth' }); }, 300); }
+
+function levelPills(current, fn) {
+  var free = (S.info && S.info.free_levels) || ['A1'];
+  var vip = S.user && S.user.plan === 'VIP';
+  return '<div class="pills">' + LEVELS.map(function (lv) {
+    var locked = free.indexOf(lv) < 0 && !vip;
+    return '<button class="' + (lv === current ? 'on' : '') + '" onclick="' + fn + '(\'' + lv + '\')">' + lv + (locked ? ' <span class="lk">🔒</span>' : '') + '</button>';
+  }).join('') + '</div>';
+}
+function setLevel(lv) { S.level = lv; store('dm_level', lv); }
+
+function lockedBox(level) {
+  return '<div class="card" style="text-align:center"><div style="font-size:40px">🔒</div><h3>Cấp độ ' + esc(level) + ' dành cho học viên VIP</h3>' +
+    '<p class="muted">Nâng cấp để mở khóa toàn bộ từ vựng, ngữ pháp, bài đọc/nghe, đề thi và nhiều lượt chấm AI hơn.</p>' +
+    '<button class="btn yellow lg" onclick="go(\'vip\')">⭐ Xem gói VIP</button></div>';
+}
+
+/* Nội dung theo loại + cấp độ (có cache phía trình duyệt) */
+function getContent(type, level) {
+  var key = type + '_' + level;
+  if (S.cache[key]) return Promise.resolve(S.cache[key]);
+  return call('getContent', { type: type, level: level }).then(function (d) { S.cache[key] = d; return d; });
+}
+
+/* ---------------- Khởi động ---------------- */
+function boot() {
+  renderNav();
+  var pInfo = call('publicInfo').then(function (i) { S.info = i; }).catch(function () { S.info = { free_levels: ['A1'], prices: {} }; });
+  var pMe = S.token ? call('me').then(applyMe).catch(function () { clearSession(); }) : Promise.resolve();
+  Promise.all([pInfo, pMe]).then(function () {
+    renderNav();
+    go(S.user ? 'dashboard' : 'landing');
+  });
+}
+function applyMe(d) {
+  S.user = d.user; S.stats = d.stats; S.srs = d.srs || {}; S.today = d.today || vnDay();
+  if (d.stats && d.stats.level) { S.level = d.stats.level; store('dm_level', S.level); }
+}
+function refreshMe() { return call('me').then(function (d) { applyMe(d); renderNav(); return d; }); }
+function clearSession() { S.token = ''; S.user = null; S.stats = null; S.srs = {}; store('dm_token', null); renderNav(); }
+
+/* =====================================================================
+ * TRANG CHỦ (Landing)
+ * ===================================================================== */
+function viewLanding() {
+  var info = S.info || {};
+  var prices = info.prices || {};
+  var demo = '<div class="demo"><div class="small" style="color:#fde68a;font-weight:700">🤖 DEMO GIÁM KHẢO AI</div>' +
+    '<p style="margin:8px 0;color:#fff">Ich <span class="err-major" style="color:#fff;background:rgba(220,38,38,.25)" title="wohnen → wohne">wohnen</span> in Hanoi. Am Wochenende ich <span class="err-major" style="color:#fff;background:rgba(220,38,38,.25)" title="Verb an Position 2: spiele ich">spiele</span> Fußball mit <span class="err-minor" style="color:#fff;background:rgba(245,158,11,.25)" title="meinen Freunden">meine Freunde</span>.</p>' +
+    '<div class="small" style="color:#dbe4f0">✔ Ich <b>wohne</b> in Hanoi. Am Wochenende <b>spiele ich</b> Fußball mit <b>meinen Freunden</b>.</div>' +
+    '<div class="row" style="margin-top:12px"><span class="chip vip">Điểm 72/100</span><span class="chip">Strukturen 14/25</span><span class="chip">Wortschatz 20/25</span></div></div>';
+  var lvDesc = {
+    A1: 'Chào hỏi, giới thiệu, mua sắm, giờ giấc', A2: 'Sinh hoạt hằng ngày, kể chuyện quá khứ', B1: 'Công việc, du lịch, nêu ý kiến',
+    B2: 'Thảo luận, báo chí, văn bản chuyên môn', C1: 'Học thuật, thuyết trình, lập luận', C2: 'Thành thạo như người bản xứ'
+  };
+  var planCards = Object.keys(prices).map(function (k, i) {
+    var p = prices[k];
+    return '<div class="card price-card' + (k === '1y' ? ' best' : '') + '"><h3>' + esc(p.label) + '</h3><div class="price">' + fmtVnd(p.price) + '</div>' +
+      '<div class="muted small">' + p.days + ' ngày · ≈ ' + fmtVnd(Math.round(p.price / p.days * 30)) + '/tháng</div>' +
+      '<ul class="check"><li>Mở khóa tất cả cấp độ</li><li>' + ((info.ai_limits || {}).vip || 10) + ' lượt chấm AI mỗi ngày</li><li>Toàn bộ đề thi thử</li><li>Luyện nói với AI không giới hạn chủ đề</li></ul>' +
+      '<button class="btn block ' + (k === '1y' ? 'yellow' : '') + '" onclick="go(S.user ? \'vip\' : \'register\')">Chọn gói</button></div>';
+  }).join('');
+  app.innerHTML =
+    '<section class="hero"><div><span class="chip vip">🇩🇪 A1 → C2 · Goethe · telc · ÖSD · TestDaF</span>' +
+    '<h1>' + esc(info.site_name || window.SITE_NAME) + '</h1><p>' + esc(info.slogan || 'Học tiếng Đức bài bản với lộ trình CEFR, flashcard thông minh và Giám khảo AI.') + '</p>' +
+    '<div class="row" style="margin-top:18px"><button class="btn yellow lg" onclick="go(\'register\')">Bắt đầu miễn phí</button>' +
+    '<button class="btn ghost lg" style="color:#fff;border-color:rgba(255,255,255,.4)" onclick="go(\'map\')">Xem bản đồ khóa học</button></div>' +
+    '<p class="small" style="margin-top:14px">✓ Bài test đầu vào 10 phút · ✓ Lộ trình cá nhân hóa · ✓ Học miễn phí cấp ' + esc((info.free_levels || ['A1']).join(', ')) + '</p></div>' + demo + '</section>' +
+
+    '<div class="section-title"><h2>Bạn sẽ học gì?</h2></div><div class="grid g3">' +
+    feature('🗂️', 'Từ vựng thông minh', 'Flashcard lặp lại ngắt quãng (SRS), mã màu der/die/das, IPA, phát âm chuẩn, ví dụ song ngữ.') +
+    feature('📐', 'Ngữ pháp dễ hiểu', 'Lý thuyết tiếng Việt cô đọng, bảng biến cách, bài tập kéo thả, chọn mạo từ, giải thích từng lỗi.') +
+    feature('🔁', 'Chia động từ', 'Tra bảng chia đầy đủ các thì, tô đỏ dạng bất quy tắc, luyện phản xạ có tính giờ.') +
+    feature('📖', 'Đọc & Nghe', 'Bấm vào từ để tra nghĩa và lưu vào flashcard. Chỉnh tốc độ nghe, bật/tắt transcript, nghe chép chính tả.') +
+    feature('📝', 'Phòng luyện thi', 'Đề thi thử có bấm giờ đủ 4 kỹ năng Đọc, Nghe, Viết, Nói theo cấu trúc Goethe, telc, ÖSD.') +
+    feature('🤖', 'Giám khảo & Trợ lý AI', 'Chấm Viết, luyện Nói theo lượt và chấm từng câu; giải thích từ vựng, ngữ pháp và gợi ý nên học gì.') + '</div>' +
+
+    '<div class="section-title"><h2>Lộ trình CEFR</h2></div><div class="grid g3">' +
+    LEVELS.map(function (lv) {
+      var free = (info.free_levels || ['A1']).indexOf(lv) >= 0;
+      return '<div class="card lv-card click" onclick="go(\'map\')"><div class="row"><span class="lv">' + lv + '</span><span class="spacer"></span>' +
+        (free ? '<span class="chip ok">Miễn phí</span>' : '<span class="chip vip">VIP</span>') + '</div><p class="muted">' + lvDesc[lv] + '</p></div>';
+    }).join('') + '</div>' +
+
+    '<div class="section-title" id="pricing"><h2>Bảng giá</h2></div><div class="grid g4">' +
+    '<div class="card price-card"><h3>Miễn phí</h3><div class="price">0đ</div><div class="muted small">Mãi mãi</div><ul class="check"><li>Cấp ' + esc((info.free_levels || ['A1']).join(', ')) + ' đầy đủ</li><li>Flashcard SRS</li><li>' + ((info.ai_limits || {}).free || 2) + ' lượt chấm AI/ngày</li><li>1 đề thi thử</li></ul>' +
+    '<button class="btn block ghost" onclick="go(\'register\')">Đăng ký</button></div>' + planCards + '</div>' +
+    '<p class="muted small" style="margin-top:30px;text-align:center">' + (info.contact_email ? 'Liên hệ: ' + esc(info.contact_email) : '') + (info.contact_zalo ? ' · Zalo: ' + esc(info.contact_zalo) : '') + '</p>';
+}
+function feature(ic, t, d) { return '<div class="card"><div class="tile"><div class="ic">' + ic + '</div><h3 style="margin:0">' + t + '</h3></div><p class="muted">' + d + '</p></div>'; }
+
+/* =====================================================================
+ * BẢN ĐỒ KHÓA HỌC (Sitemap)
+ * ===================================================================== */
+function viewMap() {
+  loading();
+  call('courseMap').then(function (map) {
+    var free = (S.info && S.info.free_levels) || ['A1'];
+    app.innerHTML = '<h1>Bản đồ khóa học A1 – C2</h1><p class="muted">Cây kiến thức theo khung tham chiếu châu Âu (CEFR). Bấm vào từng cấp để xem chi tiết.</p><div class="tree">' +
+      map.map(function (lv, i) {
+        var lock = free.indexOf(lv.level) < 0 ? ' <span class="chip vip">VIP</span>' : ' <span class="chip ok">Miễn phí</span>';
+        var empty = !lv.vocab_count && !lv.grammar.length;
+        return '<details ' + (i === 0 ? 'open' : '') + '><summary>' + lv.level + lock + ' <span class="muted small">· ' + lv.vocab_count + ' từ · ' + lv.grammar.length + ' chủ điểm ngữ pháp · ' +
+          (lv.lesen + lv.hoeren) + ' bài đọc/nghe · ' + lv.exams + ' đề thi</span></summary>' +
+          (empty ? '<p class="muted">Nội dung đang được biên soạn.</p>' :
+            '<div class="grid g2" style="margin-top:10px"><div><h3>🗂️ Từ vựng theo chủ điểm</h3><ul>' + lv.topics.map(function (t) { return '<li>' + esc(t.topic) + ' <span class="muted">(' + t.count + ')</span></li>'; }).join('') + '</ul></div>' +
+            '<div><h3>📐 Ngữ pháp</h3><ol>' + lv.grammar.map(function (g) { return '<li>' + esc(g.title) + '</li>'; }).join('') + '</ol></div>' +
+            '<div><h3>🎯 Kỹ năng</h3><ul><li>Đọc: ' + lv.lesen + ' bài</li><li>Nghe: ' + lv.hoeren + ' bài</li><li>Viết: ' + lv.schreiben + ' đề</li><li>Nói: ' + lv.sprechen + ' đề</li><li>Động từ: ' + lv.verbs + '</li><li>Đề thi thử: ' + lv.exams + '</li></ul></div></div>') +
+          '</details>';
+      }).join('') + '</div>' + (S.user ? '' : '<p style="text-align:center;margin-top:24px"><button class="btn yellow lg" onclick="go(\'register\')">Đăng ký để bắt đầu học</button></p>');
+  }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
+}
+
+/* =====================================================================
+ * ĐĂNG NHẬP / ĐĂNG KÝ / QUÊN MẬT KHẨU
+ * ===================================================================== */
+function authShell(title, body) {
+  return '<div style="max-width:430px;margin:20px auto" class="card"><h2 style="text-align:center">' + title + '</h2>' + body + '</div>';
+}
+function viewLogin() {
+  app.innerHTML = authShell('Đăng nhập',
+    '<form onsubmit="doLogin(event)"><label>Email</label><input type="email" id="lgEmail" required autocomplete="email">' +
+    '<label>Mật khẩu</label><input type="password" id="lgPw" required autocomplete="current-password">' +
+    '<button class="btn block lg" style="margin-top:18px" id="lgBtn">Đăng nhập</button></form>' +
+    '<p class="small" style="text-align:center"><a href="#" onclick="go(\'forgot\');return false;">Quên mật khẩu?</a> · Chưa có tài khoản? <a href="#" onclick="go(\'register\');return false;">Đăng ký</a></p>');
+}
+function doLogin(ev) {
+  ev.preventDefault();
+  var btn = $('lgBtn'); busy(btn, true);
+  call('login', { email: $('lgEmail').value, password: $('lgPw').value }).then(afterAuth).catch(function (e) { busy(btn, false); errToast(e); });
+}
+function viewRegister() {
+  app.innerHTML = authShell('Tạo tài khoản miễn phí',
+    '<form onsubmit="doRegister(event)"><label>Họ và tên</label><input type="text" id="rgName" required>' +
+    '<label>Email</label><input type="email" id="rgEmail" required autocomplete="email">' +
+    '<label>Mật khẩu (ít nhất 6 ký tự)</label><input type="password" id="rgPw" required minlength="6" autocomplete="new-password">' +
+    '<button class="btn block lg yellow" style="margin-top:18px" id="rgBtn">Đăng ký</button></form>' +
+    '<p class="small" style="text-align:center">Đã có tài khoản? <a href="#" onclick="go(\'login\');return false;">Đăng nhập</a></p>');
+}
+function doRegister(ev) {
+  ev.preventDefault();
+  var btn = $('rgBtn'); busy(btn, true);
+  call('register', { full_name: $('rgName').value, email: $('rgEmail').value, password: $('rgPw').value })
+    .then(function (d) { S.justRegistered = true; return afterAuth(d); })
+    .catch(function (e) { busy(btn, false); errToast(e); });
+}
+function afterAuth(d) {
+  S.token = d.token; store('dm_token', d.token);
+  return refreshMe().then(function () {
+    toast('Xin chào ' + S.user.full_name + '!', 'ok');
+    if (S.justRegistered) { S.justRegistered = false; return go('placement'); }
+    var a = S.after; S.after = null;
+    go(a ? a.route : 'dashboard', a ? a.params : null);
+  });
+}
+function viewForgot() {
+  app.innerHTML = authShell('Quên mật khẩu',
+    '<div id="fgStep1"><label>Email đã đăng ký</label><input type="email" id="fgEmail"><button class="btn block" style="margin-top:14px" id="fgBtn" onclick="sendOtp()">Gửi mã qua email</button></div>' +
+    '<div id="fgStep2" class="hidden"><p class="muted small">Mã 6 số đã được gửi tới email của bạn (kiểm tra cả thư rác).</p><label>Mã xác nhận</label><input type="text" id="fgCode" maxlength="6">' +
+    '<label>Mật khẩu mới</label><input type="password" id="fgPw"><button class="btn block" style="margin-top:14px" id="fgBtn2" onclick="resetPw()">Đặt lại mật khẩu</button></div>');
+}
+function sendOtp() {
+  var b = $('fgBtn'); busy(b, true);
+  call('forgotPassword', { email: $('fgEmail').value }).then(function () { $('fgStep1').classList.add('hidden'); $('fgStep2').classList.remove('hidden'); })
+    .catch(function (e) { busy(b, false); errToast(e); });
+}
+function resetPw() {
+  var b = $('fgBtn2'); busy(b, true);
+  call('resetPassword', { email: $('fgEmail').value, code: $('fgCode').value, new_password: $('fgPw').value })
+    .then(function () { toast('Đã đặt lại mật khẩu. Hãy đăng nhập.', 'ok'); go('login'); })
+    .catch(function (e) { busy(b, false); errToast(e); });
+}
+function logout() {
+  call('logout').catch(function () { }).then(function () { clearSession(); S.cache = {}; go('landing'); });
+}
+
+/* =====================================================================
+ * DASHBOARD HỌC VIÊN
+ * ===================================================================== */
+var CHARTS = {};
+function makeChart(id, cfg) {
+  if (CHARTS[id]) { CHARTS[id].destroy(); delete CHARTS[id]; }
+  var c = $(id); if (!c || !window.Chart) return null;
+  CHARTS[id] = new Chart(c, cfg); return CHARTS[id];
+}
+function dueIds() { var t = vnDay(); return Object.keys(S.srs).filter(function (k) { return Number(S.srs[k][2]) <= t; }); }
+
+function viewDashboard() {
+  var st = S.stats || {}; var u = S.user;
+  var today = vnDay();
+  var xpToday = (st.days || {})[today] || 0;
+  var goal = st.goal || 30;
+  var due = dueIds().length;
+  var learned = Object.keys(S.srs).length;
+  var vipLine = u.plan === 'VIP'
+    ? '<span class="chip vip">⭐ VIP' + (u.vip_expires_at && u.role !== 'ADMIN' ? ' đến ' + fmtDate(u.vip_expires_at) : '') + '</span>'
+    : '<span class="chip">Gói Miễn phí</span> <a href="#" onclick="go(\'vip\');return false;" class="small">Nâng cấp</a>';
+  var sk = st.skills || {};
+  var noPlacement = !st.placement;
+  app.innerHTML =
+    '<div class="row"><div><h1 style="margin:0">Hallo, ' + esc(u.full_name) + '! 👋</h1><div class="row small" style="margin-top:6px">' + vipLine +
+    '<span class="chip">Cấp độ: ' + esc(S.level) + '</span></div></div><span class="spacer"></span>' + levelPills(S.level, 'dashSetLevel') + '</div>' +
+    (noPlacement ? '<div class="banner" style="margin-top:16px"><span style="font-size:26px">🎯</span><div><b>Làm bài test đầu vào 10 phút</b><div class="small muted">Để hệ thống gợi ý cấp độ phù hợp với bạn.</div></div><span class="spacer"></span><button class="btn" onclick="go(\'placement\')">Làm ngay</button></div>' : '') +
+    '<div class="grid g4" style="margin-top:18px">' +
+    '<div class="card kpi"><span class="l">🔥 Chuỗi ngày học</span><span class="v">' + (st.streak || 0) + ' ngày</span><span class="small muted">Kỷ lục: ' + (st.best_streak || 0) + '</span></div>' +
+    '<div class="card kpi"><span class="l">🎯 Mục tiêu hôm nay</span><span class="v">' + xpToday + ' / ' + goal + ' XP</span><div class="progress"><div style="width:' + Math.min(100, xpToday * 100 / goal) + '%"></div></div></div>' +
+    '<div class="card kpi"><span class="l">🗂️ Từ đã học</span><span class="v">' + learned + '</span><span class="small muted">Tổng XP: ' + (st.xp_total || 0) + '</span></div>' +
+    '<div class="card kpi"><span class="l">📅 Ôn tập hôm nay</span><span class="v">' + due + ' thẻ</span>' + (due ? '<button class="btn sm yellow" onclick="go(\'vocab\',{mode:\'review\'})">Ôn ngay</button>' : '<span class="small muted">Tuyệt, đã xong!</span>') + '</div></div>' +
+    '<div class="grid g2" style="margin-top:16px"><div class="card"><h3>Biểu đồ 4 kỹ năng</h3><canvas id="skillChart" height="230"></canvas></div>' +
+    '<div class="card"><h3>XP 14 ngày qua</h3><canvas id="xpChart" height="230"></canvas></div></div>' +
+    '<div class="section-title"><h2>Học tiếp</h2></div><div class="grid g3">' +
+    dashTile('🗂️', 'Từ vựng', 'Học từ mới & ôn tập SRS', 'vocab') + dashTile('📐', 'Ngữ pháp', Object.keys(st.grammar_done || {}).length + ' chủ điểm đã làm', 'grammar') +
+    dashTile('🔁', 'Chia động từ', 'Tra cứu & luyện phản xạ', 'verbs') + dashTile('📖', 'Đọc hiểu', 'Bấm từ để tra nghĩa', 'lesen') +
+    dashTile('🎧', 'Nghe hiểu', 'Chỉnh tốc độ, chép chính tả', 'hoeren') + dashTile('📝', 'Luyện thi', 'Đề thi thử có bấm giờ', 'exams') +
+    dashTile('🎙️', 'Luyện nói', 'Đề mẫu, bài mẫu, nói với giám khảo AI', 'sprechen') + dashTile('✍️', 'Luyện viết', 'Đề mẫu, bài mẫu, AI chấm bài', 'schreiben') +
+    dashTile('🤖', 'Trợ lý AI', 'Hỏi nên học gì, giải thích từ & ngữ pháp', 'ai') + '</div>';
+
+  var labels = [], data = [];
+  for (var i = 13; i >= 0; i--) { var d = today - i; var dt = new Date(d * 86400000); labels.push(dt.getUTCDate() + '/' + (dt.getUTCMonth() + 1)); data.push((st.days || {})[d] || 0); }
+  makeChart('xpChart', { type: 'bar', data: { labels: labels, datasets: [{ label: 'XP', data: data, backgroundColor: '#1e3a5f', borderRadius: 6 }] }, options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } } });
+  makeChart('skillChart', {
+    type: 'radar',
+    data: { labels: ['Đọc (Lesen)', 'Nghe (Hören)', 'Viết (Schreiben)', 'Nói (Sprechen)'], datasets: [{ label: 'Điểm TB %', data: [sk.lesen, sk.hoeren, sk.schreiben, sk.sprechen].map(function (s) { return s ? s.avg : 0; }), backgroundColor: 'rgba(253,230,138,.45)', borderColor: '#f59e0b', pointBackgroundColor: '#1e3a5f' }] },
+    options: { scales: { r: { min: 0, max: 100, ticks: { stepSize: 25 } } }, plugins: { legend: { display: false } } }
+  });
+}
+function dashTile(ic, t, d, r) { return '<div class="card click" onclick="go(\'' + r + '\')"><div class="tile"><div class="ic">' + ic + '</div><div><h3 style="margin:0">' + t + '</h3><div class="small muted">' + d + '</div></div></div></div>'; }
+function dashSetLevel(lv) { setLevel(lv); call('saveSettings', { level: lv }).then(function (d) { S.stats = d.stats; }).catch(function () { }); viewDashboard(); }
+
+/* Gửi XP / hoạt động lên máy chủ */
+function logActivity(payload) {
+  return call('logActivity', payload).then(function (d) { S.stats = d.stats; return d; }).catch(function (e) { console.warn(e); });
+}
+
+/* =====================================================================
+ * TÀI KHOẢN
+ * ===================================================================== */
+function viewAccount() {
+  var u = S.user, st = S.stats || {};
+  app.innerHTML = '<h1>Tài khoản của tôi</h1><div class="grid g2">' +
+    '<div class="card"><h3>Thông tin</h3><p>Email: <b>' + esc(u.email) + '</b></p><p>Gói: ' + (u.plan === 'VIP' ? '<span class="chip vip">VIP</span> ' + (u.vip_expires_at ? 'hết hạn ' + fmtDate(u.vip_expires_at, true) : '') : '<span class="chip">Miễn phí</span> <button class="btn sm yellow" onclick="go(\'vip\')">Nâng cấp</button>') + '</p>' +
+    '<label>Họ tên</label><input type="text" id="acName" value="' + esc(u.full_name) + '"><button class="btn sm" style="margin-top:10px" onclick="saveProfile(this)">Lưu họ tên</button>' +
+    '<hr style="margin:20px 0;border:0;border-top:1px solid #eee"><button class="btn ghost" onclick="logout()">Đăng xuất</button></div>' +
+    '<div class="card"><h3>Cài đặt học tập</h3><label>Mục tiêu XP mỗi ngày</label><input type="number" id="acGoal" min="10" max="300" value="' + (st.goal || 30) + '">' +
+    '<label><input type="checkbox" id="acRemind" ' + (st.remind !== false ? 'checked' : '') + '> Gửi email nhắc ôn tập khi có thẻ đến hạn</label>' +
+    '<button class="btn sm" style="margin-top:10px" onclick="saveLearnSettings(this)">Lưu cài đặt</button>' +
+    '<p class="small muted" style="margin-top:16px">Kết quả test đầu vào: ' + (st.placement ? '<b>' + esc(st.placement.level) + '</b> (' + fmtDate(st.placement.at) + ')' : 'chưa làm') + ' · <a href="#" onclick="go(\'placement\');return false;">Làm lại</a></p></div>' +
+    '<div class="card"><h3>Đổi mật khẩu</h3><label>Mật khẩu hiện tại</label><input type="password" id="acOld"><label>Mật khẩu mới</label><input type="password" id="acNew">' +
+    '<button class="btn sm" style="margin-top:10px" onclick="changePw(this)">Đổi mật khẩu</button></div></div>';
+}
+function saveProfile(b) { busy(b, true); call('updateProfile', { full_name: $('acName').value }).then(refreshMe).then(function () { busy(b, false); toast('Đã lưu', 'ok'); }).catch(function (e) { busy(b, false); errToast(e); }); }
+function saveLearnSettings(b) { busy(b, true); call('saveSettings', { goal: Number($('acGoal').value), remind: $('acRemind').checked }).then(function (d) { S.stats = d.stats; busy(b, false); toast('Đã lưu', 'ok'); }).catch(function (e) { busy(b, false); errToast(e); }); }
+function changePw(b) {
+  busy(b, true);
+  call('changePassword', { old_password: $('acOld').value, new_password: $('acNew').value })
+    .then(function () { busy(b, false); $('acOld').value = ''; $('acNew').value = ''; toast('Đã đổi mật khẩu', 'ok'); })
+    .catch(function (e) { busy(b, false); errToast(e); });
+}
+
+/* =====================================================================
+ * NÂNG CẤP VIP (SePay VietQR)
+ * ===================================================================== */
+function viewVip() {
+  var prices = (S.info && S.info.prices) || {};
+  var u = S.user;
+  app.innerHTML = '<h1>⭐ Nâng cấp VIP</h1>' + (u.plan === 'VIP' ? '<div class="banner">Bạn đang là VIP' + (u.vip_expires_at && u.role !== 'ADMIN' ? ' đến <b>' + fmtDate(u.vip_expires_at, true) + '</b>. Mua thêm sẽ được cộng dồn thời hạn.' : '.') + '</div>' : '') +
+    '<p class="muted">Thanh toán chuyển khoản qua mã QR (VietQR). Hệ thống tự động kích hoạt VIP sau khi nhận được tiền, thường trong vòng 1 phút.</p>' +
+    '<div class="grid g3" id="vipPlans">' + Object.keys(prices).map(function (k) {
+      var p = prices[k];
+      return '<div class="card price-card' + (k === '1y' ? ' best' : '') + '"><h3>' + esc(p.label) + '</h3><div class="price">' + fmtVnd(p.price) + '</div><div class="muted small">' + p.days + ' ngày</div>' +
+        '<button class="btn block ' + (k === '1y' ? 'yellow' : '') + '" style="margin-top:14px" onclick="createOrder(\'' + k + '\', this)">Thanh toán</button></div>';
+    }).join('') + '</div><div id="orderBox" style="margin-top:20px"></div>';
+}
+function createOrder(plan, btn) {
+  busy(btn, true, 'Đang tạo đơn…');
+  call('createOrder', { plan: plan }).then(function (o) {
+    busy(btn, false);
+    if (!$('orderBox')) return;
+    $('orderBox').innerHTML = '<div class="card"><h2>Quét mã để thanh toán</h2><div class="qr-box"><img src="' + esc(o.qr_url) + '" alt="QR thanh toán">' +
+      '<div><p>Gói: <b>' + esc(o.plan_label) + '</b></p><p>Ngân hàng: <b>' + esc(o.bank_code) + '</b></p>' +
+      '<p>Số tài khoản: <b class="copy" onclick="copyText(' + jsq(o.bank_account_no) + ')">' + esc(o.bank_account_no) + '</b> 📋</p><p>Chủ tài khoản: <b>' + esc(o.bank_account_name) + '</b></p>' +
+      '<p>Số tiền: <b class="copy" onclick="copyText(' + jsq(String(o.amount)) + ')">' + fmtVnd(o.amount) + '</b> 📋</p>' +
+      '<p>Nội dung chuyển khoản: <b class="copy" style="font-size:20px;color:var(--die)" onclick="copyText(' + jsq(o.order_code) + ')">' + esc(o.order_code) + '</b> 📋</p>' +
+      '<div class="banner small">⚠️ Giữ nguyên <b>nội dung chuyển khoản</b> và <b>số tiền</b> để hệ thống tự nhận diện.</div>' +
+      '<p id="payStatus" class="row" style="margin-top:14px"><span class="spinner" style="width:20px;height:20px;border-width:3px"></span> Đang chờ thanh toán… <span id="payTimer" class="muted small"></span></p></div></div></div>';
+    $('orderBox').scrollIntoView({ behavior: 'smooth' });
+    pollOrder(o.order_code, Number(o.expire_minutes || 30));
+  }).catch(function (e) { busy(btn, false); errToast(e); });
+}
+function pollOrder(code, minutes) {
+  var end = Date.now() + minutes * 60000;
+  var tick = addTimer(setInterval(function () {
+    var left = Math.max(0, end - Date.now());
+    var el = $('payTimer'); if (el) el.textContent = '(còn ' + Math.floor(left / 60000) + ':' + ('0' + Math.floor(left % 60000 / 1000)).slice(-2) + ')';
+    if (!left) { clearInterval(tick); var ps = $('payStatus'); if (ps) ps.innerHTML = '⏰ Đơn đã hết hạn chờ. Nếu bạn đã chuyển khoản, vui lòng gửi Góp ý kèm mã đơn ' + esc(code) + '.'; }
+  }, 1000));
+  var poll = addTimer(setInterval(function () {
+    if (Date.now() > end) { clearInterval(poll); return; }
+    call('checkOrder', { order_code: code }).then(function (r) {
+      if (r.status === 'PAID') {
+        clearInterval(poll); clearInterval(tick);
+        S.cache = {};
+        refreshMe().then(function () {
+          setHtml('orderBox', '<div class="card" style="text-align:center"><div style="font-size:50px">🎉</div><h2>Thanh toán thành công!</h2><p>Tài khoản của bạn đã là <b>VIP</b> đến ' + fmtDate(S.user.vip_expires_at, true) + '.</p><button class="btn yellow lg" onclick="go(\'dashboard\')">Bắt đầu học</button></div>');
+        });
+      }
+    }).catch(function () { });
+  }, 5000));
+}
+
+/* =====================================================================
+ * GÓP Ý & BÁO LỖI (nút cố định góc dưới phải)
+ * ===================================================================== */
+function openFeedback() {
+  var ctxId = S.params && (S.params.id || S.params.mode) ? (S.params.id || S.params.mode) : '';
+  modal('<h2>💬 Góp ý & Báo lỗi</h2><p class="muted small">Trang hiện tại: <b>' + esc(S.route || 'landing') + '</b>' + (ctxId ? ' · Mã bài: <b>' + esc(ctxId) + '</b>' : '') + ' (tự động đính kèm)</p>' +
+    '<div class="pills" id="fbType"><button class="on" data-t="SUGGESTION" onclick="fbSel(this)">💡 Góp ý</button><button data-t="BUG" onclick="fbSel(this)">🐞 Báo lỗi</button></div>' +
+    (S.user ? '' : '<label>Email của bạn (để chúng tôi phản hồi)</label><input type="email" id="fbEmail">') +
+    '<label>Nội dung</label><textarea id="fbMsg" placeholder="Bạn muốn góp ý điều gì? Nếu báo lỗi, hãy mô tả lỗi xảy ra ở đâu."></textarea>' +
+    '<button class="btn block" style="margin-top:14px" id="fbSend" onclick="sendFeedback(' + jsq(ctxId) + ')">Gửi</button>');
+}
+function fbSel(b) { Array.prototype.forEach.call($('fbType').children, function (x) { x.classList.remove('on'); }); b.classList.add('on'); }
+function sendFeedback(ctxId) {
+  var b = $('fbSend'); busy(b, true);
+  var type = $('fbType').querySelector('.on').dataset.t;
+  call('submitFeedback', { type: type, message: $('fbMsg').value, email: $('fbEmail') ? $('fbEmail').value : '', page_context: S.route, content_id: ctxId })
+    .then(function () { closeModal(); toast('Cảm ơn bạn đã góp ý! 💛', 'ok'); })
+    .catch(function (e) { busy(b, false); errToast(e); });
+}
+
+/* =====================================================================
+ * BÀI TEST ĐẦU VÀO (10 phút)
+ * ===================================================================== */
+function viewPlacement() {
+  app.innerHTML = '<div class="card" style="max-width:640px;margin:auto;text-align:center"><div style="font-size:46px">🎯</div><h1>Bài test đầu vào</h1>' +
+    '<p class="muted">Khoảng 27 câu trắc nghiệm từ A1 đến C2, làm trong <b>10 phút</b>. Không biết câu nào thì cứ bỏ qua — kết quả giúp gợi ý cấp độ bắt đầu.</p>' +
+    '<div class="row" style="justify-content:center"><button class="btn yellow lg" id="plStart" onclick="startPlacement(this)">Bắt đầu</button><button class="btn ghost lg" onclick="go(\'dashboard\')">Để sau</button></div></div>';
+}
+function startPlacement(b) {
+  busy(b, true);
+  call('getPlacement').then(function (d) {
+    S.pl = { q: d.questions, a: {}, end: Date.now() + d.minutes * 60000 };
+    app.innerHTML = '<div class="row"><h1 style="margin:0">Bài test đầu vào</h1><span class="spacer"></span><span class="timer" id="plTimer">10:00</span></div>' +
+      d.questions.map(function (q, i) {
+        return '<div class="ex"><div class="q">' + (i + 1) + '. ' + esc(q.question) + ' <span class="chip">' + q.level + '</span></div>' +
+          q.options.map(function (o, j) { return '<button class="opt" data-q="' + esc(q.id) + '" onclick="plPick(this,' + jsq(q.id) + ',' + j + ')">' + esc(o) + '</button>'; }).join('') + '</div>';
+      }).join('') + '<button class="btn lg block" id="plSubmit" onclick="submitPlacement()">Nộp bài</button>';
+    var t = addTimer(setInterval(function () {
+      var left = Math.max(0, S.pl.end - Date.now());
+      var el = $('plTimer'); if (!el) return clearInterval(t);
+      el.textContent = Math.floor(left / 60000) + ':' + ('0' + Math.floor(left % 60000 / 1000)).slice(-2);
+      if (left < 60000) el.classList.add('low');
+      if (!left) { clearInterval(t); submitPlacement(); }
+    }, 1000));
+  }).catch(function (e) { busy(b, false); errToast(e); });
+}
+function plPick(btn, qid, j) {
+  document.querySelectorAll('.opt[data-q="' + qid + '"]').forEach(function (x) { x.classList.remove('sel'); });
+  btn.classList.add('sel'); S.pl.a[qid] = j;
+}
+function submitPlacement() {
+  if (!S.pl || S.pl.done) return; S.pl.done = true;
+  var b = $('plSubmit'); busy(b, true);
+  clearTimers();
+  call('submitPlacement', { answers: S.pl.a }).then(function (r) {
+    S.stats = r.stats; setLevel(r.level);
+    app.innerHTML = '<div class="card" style="max-width:640px;margin:auto;text-align:center"><div style="font-size:50px">🏅</div><h1>Cấp độ gợi ý: ' + esc(r.level) + '</h1>' +
+      '<table class="list" style="margin:16px 0"><tr><th>Cấp</th><th>Đúng</th></tr>' + LEVELS.filter(function (lv) { return r.per[lv]; }).map(function (lv) { return '<tr><td>' + lv + '</td><td>' + r.per[lv].c + ' / ' + r.per[lv].n + '</td></tr>'; }).join('') + '</table>' +
+      '<p class="muted">Bạn có thể đổi cấp độ bất cứ lúc nào ở trang Tổng quan.</p><button class="btn yellow lg" onclick="refreshMe().then(function(){go(\'dashboard\')})">Vào học</button></div>';
+  }).catch(function (e) { S.pl.done = false; busy(b, false); errToast(e); });
+}
+
+/* Ẩn popover khi bấm ra ngoài */
+document.addEventListener('click', function (e) { var p = $('popover'); if (p && !p.contains(e.target) && !(e.target.classList && e.target.classList.contains('w'))) hidePopover(); });
+function hidePopover() { var p = $('popover'); if (p) p.classList.add('hidden'); }
+
+window.addEventListener('load', boot);
