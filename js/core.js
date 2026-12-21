@@ -478,7 +478,7 @@ function createOrder(plan, btn) {
       '<div><p>Gói: <b>' + esc(o.plan_label) + '</b></p><p>Ngân hàng: <b>' + esc(o.bank_code) + '</b></p>' +
       '<p>Số tài khoản: <b class="copy" onclick="copyText(' + jsq(o.bank_account_no) + ')">' + esc(o.bank_account_no) + '</b> 📋</p><p>Chủ tài khoản: <b>' + esc(o.bank_account_name) + '</b></p>' +
       '<p>Số tiền: <b class="copy" onclick="copyText(' + jsq(String(o.amount)) + ')">' + fmtVnd(o.amount) + '</b> 📋</p>' +
-      '<p>Nội dung chuyển khoản: <b class="copy" style="font-size:20px;color:var(--die)" onclick="copyText(' + jsq(o.order_code) + ')">' + esc(o.order_code) + '</b> 📋</p>' +
+      '<p>Nội dung chuyển khoản: <b class="copy" style="font-size:20px;color:var(--die)" onclick="copyText(' + jsq(o.transfer_content || o.order_code) + ')">' + esc(o.transfer_content || o.order_code) + '</b> 📋</p>' +
       '<div class="banner small">⚠️ Giữ nguyên <b>nội dung chuyển khoản</b> và <b>số tiền</b> để hệ thống tự nhận diện.</div>' +
       '<p id="payStatus" class="row" style="margin-top:14px"><span class="spinner" style="width:20px;height:20px;border-width:3px"></span> Đang chờ thanh toán… <span id="payTimer" class="muted small"></span></p></div></div></div>';
     $('orderBox').scrollIntoView({ behavior: 'smooth' });
