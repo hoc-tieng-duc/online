@@ -82,6 +82,15 @@ function psFilter(boxId) {
   if (!em && q && !n) { em = document.createElement('div'); em.id = boxId + 'Empty'; em.className = 'card empty ps-empty'; box.parentNode.insertBefore(em, box.nextSibling); }
   if (em) { em.style.display = q && !n ? '' : 'none'; em.textContent = 'Không tìm thấy kết quả cho „' + ($('psQ') ? $('psQ').value : '') + '“ trên trang này.'; }
 }
+/* ---------- Danh sách dạng hàng (theo mẫu): số tròn màu · tiêu đề · dòng phụ tiếng Việt · thanh tiến độ + thông tin bên phải ---------- */
+function lrow(o) {
+  var pct = o.pct === null || o.pct === undefined || isNaN(o.pct) ? null : Math.max(0, Math.min(100, Math.round(o.pct)));
+  return '<div class="lrow' + (o.onclick ? ' click' : '') + (o.locked ? ' locked' : '') + '"' + (o.data || '') + (o.onclick ? ' onclick="' + o.onclick + '"' : '') + '>' +
+    '<div class="lnum">' + (o.locked ? '🔒' : esc(o.num)) + '</div>' +
+    '<div class="lmain"><div class="ltitle">' + o.title + '</div>' + (o.sub ? '<div class="lsub">' + o.sub + '</div>' : '') + '</div>' +
+    '<div class="lside">' + (o.bar !== false ? '<div class="lbar" title="' + (pct === null ? 'Chưa làm' : pct + '%') + '"><div style="width:' + (pct || 0) + '%"></div></div>' : '') +
+    (o.meta ? '<span class="lmeta">' + o.meta + '</span>' : '') + (o.actions ? '<span class="lact" onclick="event.stopPropagation()">' + o.actions + '</span>' : '') + '</div></div>';
+}
 function artClass(a) { a = String(a || '').toLowerCase(); return a === 'der' || a === 'die' || a === 'das' ? a : ''; }
 
 /* ---------------- Bản dịch tiếng Việt (ẩn/hiện ngay trên trình duyệt, không gọi máy chủ) ---------------- */

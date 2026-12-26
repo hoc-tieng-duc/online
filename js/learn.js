@@ -159,12 +159,12 @@ function viewVocab(p) {
       '<div class="card"><h3>📅 Ôn tập hôm nay</h3><p class="kpi"><span class="v">' + due + '</span><span class="l">thẻ đến hạn (mọi cấp độ)</span></p><button class="btn yellow block" ' + (due ? '' : 'disabled') + ' onclick="go(\'vocab\',{mode:\'review\'})">Ôn tập</button></div>' +
       '<div class="card"><h3>✨ Học từ mới</h3><p class="kpi"><span class="v">' + newCount + '</span><span class="l">từ ' + S.level + ' chưa học / ' + items.length + ' từ</span></p><div class="row"><button class="btn" ' + (newCount ? '' : 'disabled') + ' onclick="startLearn(\'\',10)">10 từ mới</button><button class="btn light" ' + (newCount ? '' : 'disabled') + ' onclick="startLearn(\'\',20)">20 từ</button></div></div>' +
       '<div class="card"><h3>🎨 Mã màu giống</h3><p><span class="der">der</span> giống đực · <span class="die">die</span> giống cái · <span class="das">das</span> giống trung</p><p class="small muted">Phím tắt: ← → chuyển từ, Space lật thẻ, 1–4 chọn đáp án / mức độ nhớ, Enter kiểm tra.</p></div></div>' +
-      '<div class="section-title"><h2>Chủ điểm</h2><span class="muted small">' + Object.keys(topics).length + ' chủ điểm</span></div><div class="grid g3" id="vTopics">' +
-      Object.keys(topics).map(function (t) {
+      '<div class="section-title"><h2>Chủ điểm</h2><span class="muted small">' + Object.keys(topics).length + ' chủ điểm</span></div><div class="llist" id="vTopics">' +
+      Object.keys(topics).map(function (t, i) {
         var arr = topics[t]; var learned = arr.filter(function (v) { return S.srs[v.id]; }).length;
-        return '<div class="card"' + psData(t, arr.map(function (v) { return v.word + ' ' + v.meaning_vi; }).join(' ')) + '><h3>' + esc(t) + '</h3><div class="progress"><div style="width:' + (learned * 100 / arr.length) + '%"></div></div>' +
-          '<p class="small muted">' + learned + ' / ' + arr.length + ' từ đã học</p><div class="row"><button class="btn sm" onclick="startTopic(' + jsq(t) + ')">Học</button>' +
-          '<button class="btn sm ghost" onclick="go(\'vocab\',{tab:\'table\',topic:' + jsq(t) + '})">Danh sách</button></div></div>';
+        return lrow({ num: i + 1, title: esc(t), sub: arr.slice(0, 4).map(function (v) { return esc((v.article ? v.article + ' ' : '') + v.word); }).join(', ') + (arr.length > 4 ? '…' : '') + ' · ' + arr.length + ' từ',
+          pct: learned * 100 / arr.length, meta: learned + '/' + arr.length + ' đã học', onclick: 'startTopic(' + jsq(t) + ')', data: psData(t, arr.map(function (v) { return v.word + ' ' + v.meaning_vi; }).join(' ')),
+          actions: '<button class="btn sm" onclick="startTopic(' + jsq(t) + ')">Học</button><button class="btn sm ghost" onclick="go(\'vocab\',{tab:\'table\',topic:' + jsq(t) + '})">Danh sách</button>' });
       }).join('') + '</div>';
     vocabSearch();
   }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
@@ -413,10 +413,10 @@ function viewGrammar(p) {
     if (p.id) return renderGrammarTopic(d, p.id);
     if (d.locked) { app.innerHTML = head + lockedBox(S.level); return; }
     var done = (S.stats && S.stats.grammar_done) || {};
-    app.innerHTML = head + (d.items.length ? pageSearch('gList', 'Tìm trong ngữ pháp ' + S.level + ' (tên chủ điểm, tóm tắt, lý thuyết, ví dụ…)') + '<div class="grid g2" id="gList">' + d.items.map(function (g, i) {
-      var sc = done[g.id];
-      return '<div class="card click"' + psData(g.title, g.summary_vi, stripTags(g.theory_html)) + ' onclick="go(\'grammar\',{id:' + jsq(g.id) + '})"><div class="row"><span class="chip">' + (i + 1) + '</span><h3 style="margin:0;flex:1">' + esc(g.title) + '</h3>' + aeBtn('Grammar', g.id) +
-        (sc !== undefined ? '<span class="chip ' + (sc >= 80 ? 'ok' : 'warn') + '">' + sc + '%</span>' : '') + '</div><p class="muted small">' + esc(g.summary_vi) + '</p></div>';
+    app.innerHTML = head + (d.items.length ? pageSearch('gList', 'Tìm trong ngữ pháp ' + S.level + ' (tên chủ điểm, tóm tắt, lý thuyết, ví dụ…)') + '<div class="llist" id="gList">' + d.items.map(function (g, i) {
+      var sc = done[g.id], nEx = parseJsonField(g.exercises_json, []).length;
+      return lrow({ num: i + 1, title: esc(g.title), sub: esc(g.summary_vi || '') + (nEx ? ' · ' + nEx + ' bài tập' : ''), pct: sc, meta: sc !== undefined ? '<b class="' + (sc >= 80 ? 'ok-t' : 'warn-t') + '">' + sc + '%</b>' : 'Chưa làm',
+        onclick: 'go(\'grammar\',{id:' + jsq(g.id) + '})', data: psData(g.title, g.summary_vi, stripTags(g.theory_html)), actions: aeBtn('Grammar', g.id) });
     }).join('') + '</div>' : '<div class="card empty">Chưa có chủ điểm ngữ pháp cho cấp ' + esc(S.level) + '.</div>');
     if ($('gList')) psFilter('gList');
   }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
@@ -789,11 +789,11 @@ function viewSkillList(type, p) {
     var head = '<div class="row"><h1 style="margin:0">' + title + '</h1><span class="spacer"></span>' + levelPills(S.level, type === 'lesen' ? 'lesenLevel' : 'hoerenLevel') + '</div>';
     if (d.locked) { app.innerHTML = head + '<div style="margin-top:16px">' + lockedBox(S.level) + '</div>'; return; }
     var done = (S.stats && S.stats.lr_done) || {};
-    app.innerHTML = head + (d.items.length ? '<div style="margin-top:14px">' + pageSearch('rlList', type === 'lesen' ? 'Tìm bài đọc ' + S.level + ' (tiêu đề, chủ đề, từ trong bài, bản dịch…)' : 'Tìm bài nghe ' + S.level + ' (tiêu đề, chủ đề, lời thoại, bản dịch…)') + '</div><div class="grid g3" id="rlList">' + d.items.map(function (it) {
-      var sc = done[it.id];
-      var qs = parseJsonField(it.questions_json, []).map(function (q) { return [q.q, q.q_vi].join(' '); }).join(' ');
-      return '<div class="card click"' + psData(it.title, it.topic, it.transcript, it.translation_vi, qs, type === 'lesen' ? it.content_or_audio_url : '') + ' onclick="go(\'' + type + '\',{id:' + jsq(it.id) + '})"><div class="row"><h3 style="margin:0;flex:1">' + esc(it.title) + '</h3>' + aeBtn('Reading_Listening', it.id) +
-        (sc !== undefined ? '<span class="chip ' + (sc >= 80 ? 'ok' : 'warn') + '">' + sc + '%</span>' : '') + '</div><p class="small muted">' + esc(it.topic || '') + ' · ' + parseJsonField(it.questions_json, []).length + ' câu hỏi</p></div>';
+    app.innerHTML = head + (d.items.length ? '<div style="margin-top:14px">' + pageSearch('rlList', type === 'lesen' ? 'Tìm bài đọc ' + S.level + ' (tiêu đề, chủ đề, từ trong bài, bản dịch…)' : 'Tìm bài nghe ' + S.level + ' (tiêu đề, chủ đề, lời thoại, bản dịch…)') + '</div><div class="llist" id="rlList">' + d.items.map(function (it, i) {
+      var sc = done[it.id], qa = parseJsonField(it.questions_json, []);
+      var qs = qa.map(function (q) { return [q.q, q.q_vi].join(' '); }).join(' ');
+      return lrow({ num: i + 1, title: esc(it.title), sub: esc(it.topic || '') + ' · ' + qa.length + ' câu hỏi', pct: sc, meta: sc !== undefined ? '<b class="' + (sc >= 80 ? 'ok-t' : 'warn-t') + '">' + sc + '%</b>' : 'Chưa làm',
+        onclick: 'go(\'' + type + '\',{id:' + jsq(it.id) + '})', data: psData(it.title, it.topic, it.transcript, it.translation_vi, qs, type === 'lesen' ? it.content_or_audio_url : ''), actions: aeBtn('Reading_Listening', it.id) });
     }).join('') + '</div>' : '<div class="card empty">Chưa có bài cho cấp ' + esc(S.level) + '.</div>');
     if ($('rlList')) psFilter('rlList');
   }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
@@ -967,11 +967,12 @@ function viewExams(p) {
     app.innerHTML = '<div class="row"><h1 style="margin:0">📝 Phòng luyện thi</h1><span class="spacer"></span><div class="pills"><button class="' + (!lv ? 'on' : '') + '" onclick="go(\'exams\')">Tất cả</button>' +
       levels.map(function (l) { return '<button class="' + (l === lv ? 'on' : '') + '" onclick="go(\'exams\',{level:\'' + l + '\'})">' + l + '</button>'; }).join('') + '</div></div>' +
       '<p class="muted">Đề thi thử có bấm giờ theo cấu trúc Goethe, telc, ÖSD: đủ 4 kỹ năng Đọc, Nghe, Viết, Nói. Phần Viết và Nói do giám khảo AI chấm.</p>' +
-      (list.length ? pageSearch('exList', 'Tìm đề thi (tên đề, cấp độ, kiểu đề Goethe/telc/ÖSD, kỹ năng…)') + '<div class="grid g2" id="exList">' + list.filter(function (e) { return !lv || e.level === lv; }).map(function (e) {
-        return '<div class="card' + (e.locked ? ' locked' : '') + '"' + psData(cleanTitle(e.title), e.level, e.exam_style, (e.skills || []).map(function (s) { return s + ' ' + (SKILL_LABEL[s] || ''); }).join(' '), e.is_free ? 'miễn phí free' : 'vip') + '><div class="row"><span class="chip">' + esc(e.level) + '</span><span class="chip">' + esc(e.exam_style) + '</span>' + (e.is_free ? '<span class="chip ok">Miễn phí</span>' : '<span class="chip vip">VIP</span>') + '</div>' +
-          '<h3 style="margin-top:10px">' + esc(cleanTitle(e.title)) + aeBtn('Exams', e.id) + '</h3><div class="row small" style="gap:6px">' + (e.skills || []).map(function (s) { return '<span class="chip">' + (SKILL_LABEL[s] || s) + '</span>'; }).join('') + '</div>' +
-          '<p class="small muted">⏱ ' + e.duration_min + ' phút' + (e.best !== null ? ' · Điểm cao nhất: <b>' + e.best + '%</b>' : '') + '</p>' +
-          (e.locked ? '<button class="btn yellow" onclick="go(\'vip\')">🔒 Mở khóa VIP</button>' : '<button class="btn" onclick="go(\'exams\',{id:' + jsq(e.id) + '})">Bắt đầu làm bài</button>') + '</div>';
+      (list.length ? pageSearch('exList', 'Tìm đề thi (tên đề, cấp độ, kiểu đề Goethe/telc/ÖSD, kỹ năng…)') + '<div class="llist" id="exList">' + list.filter(function (e) { return !lv || e.level === lv; }).map(function (e, i) {
+        return lrow({ num: i + 1, locked: e.locked, title: esc(cleanTitle(e.title)) + ' <span class="chip">' + esc(e.level) + '</span>' + (e.is_free ? '<span class="chip ok">Miễn phí</span>' : '<span class="chip vip">VIP</span>'),
+          sub: esc(e.exam_style) + ' · ' + (e.skills || []).map(function (s) { return SKILL_LABEL[s] || s; }).join(' · ') + ' · ⏱ ' + e.duration_min + ' phút', pct: e.best === null ? null : e.best,
+          meta: e.best !== null ? 'Cao nhất <b>' + e.best + '%</b>' : 'Chưa làm', onclick: e.locked ? 'go(\'vip\')' : 'go(\'exams\',{id:' + jsq(e.id) + '})',
+          data: psData(cleanTitle(e.title), e.level, e.exam_style, (e.skills || []).map(function (s) { return s + ' ' + (SKILL_LABEL[s] || ''); }).join(' '), e.is_free ? 'miễn phí free' : 'vip'),
+          actions: (e.locked ? '<button class="btn sm yellow" onclick="go(\'vip\')">Mở khóa VIP</button>' : '<button class="btn sm" onclick="go(\'exams\',{id:' + jsq(e.id) + '})">Bắt đầu</button>') + aeBtn('Exams', e.id) });
       }).join('') + '</div>' : '<div class="card empty">Chưa có đề thi.</div>');
     if ($('exList')) psFilter('exList');
   }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });

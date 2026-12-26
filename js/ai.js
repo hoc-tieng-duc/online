@@ -57,10 +57,11 @@ function viewWsList(type, p) {
     var intro = type === 'sprechen'
       ? 'Mỗi đề có tình huống, bài nói mẫu và tiêu chí chấm. Luyện với giám khảo AI theo lượt: giám khảo hỏi – bạn trả lời, hoặc bạn hỏi – giám khảo trả lời. Câu trả lời được ghi lại và chấm từng câu khi kết thúc.'
       : 'Mỗi đề có bài mẫu và tiêu chí chấm. Viết cả bài để AI chấm và gạch chân lỗi, hoặc trao đổi viết theo lượt với giám khảo AI rồi chấm từng câu.';
-    app.innerHTML = head + '<p class="muted">' + intro + '</p>' + (d.items.length ? pageSearch('wsList', type === 'sprechen' ? 'Tìm đề nói ' + S.level + ' (tiêu đề, tình huống, chủ đề…)' : 'Tìm đề viết ' + S.level + ' (tiêu đề, đề bài, chủ đề…)') + '<div class="grid g2" id="wsList">' + d.items.map(function (it, i) {
+    app.innerHTML = head + '<p class="muted">' + intro + '</p>' + (d.items.length ? pageSearch('wsList', type === 'sprechen' ? 'Tìm đề nói ' + S.level + ' (tiêu đề, tình huống, chủ đề…)' : 'Tìm đề viết ' + S.level + ' (tiêu đề, đề bài, chủ đề…)') + '<div class="llist" id="wsList">' + d.items.map(function (it, i) {
       var rub = parseJsonField(it.rubric_json, {});
-      return '<div class="card click"' + psData(it.title, it.prompt_de, it.prompt_vi, rub.focus, it.sample_answer, it.sample_answer_vi) + ' onclick="go(\'' + type + '\',{id:' + jsq(it.id) + '})"><div class="row"><span class="chip">' + (i + 1) + '</span><h3 style="margin:0;flex:1">' + esc(it.title) + '</h3>' + aeBtn('Writing_Speaking', it.id) + '</div>' +
-        '<p class="small muted">' + esc(it.prompt_vi || '') + '</p>' + (rub.focus ? '<div class="small"><span class="chip">🎯 ' + esc(rub.focus) + '</span></div>' : '') + '</div>';
+      var pv = String(it.prompt_vi || ''); if (pv.length > 140) pv = pv.substr(0, 137) + '…';
+      return lrow({ num: i + 1, title: esc(it.title), sub: esc(pv), bar: false, meta: rub.focus ? '🎯 ' + esc(rub.focus) : '', onclick: 'go(\'' + type + '\',{id:' + jsq(it.id) + '})',
+        data: psData(it.title, it.prompt_de, it.prompt_vi, rub.focus, it.sample_answer, it.sample_answer_vi), actions: aeBtn('Writing_Speaking', it.id) });
     }).join('') + '</div>' : '<div class="card empty">Chưa có đề cho cấp ' + esc(S.level) + '.</div>') +
       (type === 'schreiben' ? '<div class="card" style="margin-top:16px"><h3>✨ Đề tự do</h3><p class="small muted">Dán đề bài và bài viết của riêng bạn để AI chấm.</p><button class="btn ghost" onclick="go(\'schreiben\',{id:\'free\'})">Viết bài tự do</button></div>' : '');
     if ($('wsList')) psFilter('wsList');
