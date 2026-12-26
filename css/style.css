@@ -549,3 +549,34 @@ input:focus, select:focus, textarea:focus { outline: 2px solid #bfe6d4; border-c
   .lbar { flex: 1; min-width: 80px; }
   .ltitle { font-size: 16px; }
 }
+
+/* ===== Font Calibri (26/12/2026, lần 6) — dấu tiếng Việt không nhảy; máy không có Calibri dùng Carlito (cùng số đo), Segoe UI, Noto Sans ===== */
+body, button, input, select, textarea, .btn, .pills button, .tabs button, h1, h2, h3, .logo span#siteName, .ltitle, .ltitle .chip, .chip {
+  font-family: Calibri, Carlito, "Segoe UI", "Noto Sans", "Helvetica Neue", Roboto, Arial, sans-serif;
+}
+body { font-size: 16px; line-height: 1.5; }
+h1, h2, h3, .ltitle { letter-spacing: 0; }
+.ltitle { font-size: 19px; }
+.lsub-vi { color: #0f7a56; font-style: italic; }
+.lbelow { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lfoc-l { font-size: 13px; color: #64748b; margin-right: 2px; }
+.chip.lfoc { background: #e1f4ea; color: #0f6b4c; font-size: 12px; }
+
+/* ===== Popup kéo + đổi cỡ ===== */
+.modal { touch-action: auto; }
+.modal .mdrag { position: absolute; left: 0; right: 0; top: 0; height: 18px; cursor: move; display: flex; justify-content: center; align-items: center; touch-action: none; border-radius: 18px 18px 0 0; }
+.modal .mdrag span { width: 44px; height: 5px; border-radius: 99px; background: #d5dfda; }
+.modal .mdrag:hover span { background: #9fcfb8; }
+.modal h2.mdrag-h { cursor: move; touch-action: none; user-select: none; padding-right: 30px; }
+.modal .x { z-index: 3; }
+.mrs { position: absolute; z-index: 2; touch-action: none; }
+.mrs-n, .mrs-s { left: 14px; right: 14px; height: 10px; cursor: ns-resize; } .mrs-n { top: -5px; } .mrs-s { bottom: -5px; }
+.mrs-e, .mrs-w { top: 14px; bottom: 14px; width: 10px; cursor: ew-resize; } .mrs-e { right: -5px; } .mrs-w { left: -5px; }
+.mrs-ne, .mrs-nw, .mrs-se, .mrs-sw { width: 18px; height: 18px; }
+.mrs-ne { top: -6px; right: -6px; cursor: nesw-resize; } .mrs-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.mrs-nw { top: -6px; left: -6px; cursor: nwse-resize; } .mrs-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+.mrs-se::after { content: ''; position: absolute; right: 9px; bottom: 9px; width: 10px; height: 10px; border-right: 2px solid #b6c9c0; border-bottom: 2px solid #b6c9c0; border-radius: 0 0 3px 0; }
+.modal.floating { position: fixed; max-width: none; margin: 0; display: flex; flex-direction: column; padding-right: 10px; }
+.modal.floating > .mbody { flex: 1; min-height: 0; overflow: auto; padding-right: 14px; }
+body.m-moving, body.m-moving * { user-select: none !important; cursor: grabbing; }
+@media (max-width: 600px) { .mrs-n, .mrs-s { height: 16px; } .mrs-e, .mrs-w { width: 16px; } .mrs-ne, .mrs-nw, .mrs-se, .mrs-sw { width: 26px; height: 26px; } .modal .mdrag { height: 24px; } }

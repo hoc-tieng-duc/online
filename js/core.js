@@ -87,7 +87,8 @@ function lrow(o) {
   var pct = o.pct === null || o.pct === undefined || isNaN(o.pct) ? null : Math.max(0, Math.min(100, Math.round(o.pct)));
   return '<div class="lrow' + (o.onclick ? ' click' : '') + (o.locked ? ' locked' : '') + '"' + (o.data || '') + (o.onclick ? ' onclick="' + o.onclick + '"' : '') + '>' +
     '<div class="lnum">' + (o.locked ? '🔒' : esc(o.num)) + '</div>' +
-    '<div class="lmain"><div class="ltitle">' + o.title + '</div>' + (o.sub ? '<div class="lsub">' + o.sub + '</div>' : '') + '</div>' +
+    '<div class="lmain"><div class="ltitle">' + o.title + '</div>' + (o.sub ? '<div class="lsub">' + o.sub + '</div>' : '') + (o.sub2 ? '<div class="lsub lsub-vi">' + o.sub2 + '</div>' : '') +
+    (o.below ? '<div class="lbelow">' + o.below + '</div>' : '') + '</div>' +
     '<div class="lside">' + (o.bar !== false ? '<div class="lbar" title="' + (pct === null ? 'Chưa làm' : pct + '%') + '"><div style="width:' + (pct || 0) + '%"></div></div>' : '') +
     (o.meta ? '<span class="lmeta">' + o.meta + '</span>' : '') + (o.actions ? '<span class="lact" onclick="event.stopPropagation()">' + o.actions + '</span>' : '') + '</div></div>';
 }
@@ -151,10 +152,56 @@ function toast(msg, type) {
 function errToast(e) { toast(e && e.message ? e.message : String(e), 'err'); }
 
 function modal(html, wide) {
-  $('modal').className = 'modal' + (wide ? ' wide' : '');
-  $('modal').innerHTML = '<button class="x" onclick="closeModal()">×</button>' + html;
+  var m = $('modal');
+  m.className = 'modal' + (wide ? ' wide' : '');
+  m.removeAttribute('style');
+  m.innerHTML = '<div class="mdrag" title="Giữ và kéo để di chuyển"><span></span></div><button class="x" onclick="closeModal()">×</button><div class="mbody">' + html + '</div>' +
+    ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map(function (d) { return '<div class="mrs mrs-' + d + '" data-d="' + d + '"></div>'; }).join('');
   $('modalWrap').classList.remove('hidden');
+  modalMoveInit(m);
   Array.prototype.forEach.call($('modal').querySelectorAll('form'), compactForm);
+}
+/* ---------- Popup kéo được (giữ thanh trên cùng hoặc tiêu đề) và đổi cỡ được ở mọi cạnh, mọi góc ---------- */
+function modalFloat(m) {
+  if (m.classList.contains('floating')) return;
+  var r = m.getBoundingClientRect();
+  m.classList.add('floating');
+  m.style.left = r.left + 'px'; m.style.top = r.top + 'px'; m.style.width = r.width + 'px'; m.style.height = Math.min(r.height, window.innerHeight - 20) + 'px';
+}
+function modalMoveInit(m) {
+  var start = function (e, mode, dir) {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    modalFloat(m);
+    var r = m.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, minW = Math.min(300, window.innerWidth - 20), minH = 160;
+    var move = function (ev) {
+      var dx = ev.clientX - sx, dy = ev.clientY - sy, L = r.left, T = r.top, W = r.width, H = r.height;
+      if (mode === 'drag') { L += dx; T += dy; }
+      else {
+        if (dir.indexOf('e') >= 0) W = r.width + dx;
+        if (dir.indexOf('s') >= 0) H = r.height + dy;
+        if (dir.indexOf('w') >= 0) { W = r.width - dx; L = r.left + dx; }
+        if (dir.indexOf('n') >= 0) { H = r.height - dy; T = r.top + dy; }
+        if (W < minW) { if (dir.indexOf('w') >= 0) L -= minW - W; W = minW; }
+        if (H < minH) { if (dir.indexOf('n') >= 0) T -= minH - H; H = minH; }
+      }
+      // giữ ít nhất một phần popup trong màn hình để còn kéo lại được
+      L = Math.max(60 - W, Math.min(window.innerWidth - 60, L)); T = Math.max(0, Math.min(window.innerHeight - 40, T));
+      m.style.left = L + 'px'; m.style.top = T + 'px'; m.style.width = W + 'px'; m.style.height = H + 'px';
+      placeClearBtn();
+    };
+    var up = function () {
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up); document.body.classList.remove('m-moving');
+      window.mJustMoved = true; setTimeout(function () { window.mJustMoved = false; }, 80); // thả chuột ngoài popup không làm đóng popup
+    };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    document.body.classList.add('m-moving');
+  };
+  var bar = m.querySelector('.mdrag');
+  if (bar) bar.addEventListener('pointerdown', function (e) { start(e, 'drag'); });
+  var h = m.querySelector('h2');
+  if (h) { h.classList.add('mdrag-h'); h.addEventListener('pointerdown', function (e) { start(e, 'drag'); }); }
+  Array.prototype.forEach.call(m.querySelectorAll('.mrs'), function (el) { el.addEventListener('pointerdown', function (e) { start(e, 'resize', el.getAttribute('data-d')); }); });
 }
 function closeModal() { $('modalWrap').classList.add('hidden'); $('modal').innerHTML = ''; hideClearBtn(); }
 

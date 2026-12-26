@@ -59,8 +59,11 @@ function viewWsList(type, p) {
       : 'Mỗi đề có bài mẫu và tiêu chí chấm. Viết cả bài để AI chấm và gạch chân lỗi, hoặc trao đổi viết theo lượt với giám khảo AI rồi chấm từng câu.';
     app.innerHTML = head + '<p class="muted">' + intro + '</p>' + (d.items.length ? pageSearch('wsList', type === 'sprechen' ? 'Tìm đề nói ' + S.level + ' (tiêu đề, tình huống, chủ đề…)' : 'Tìm đề viết ' + S.level + ' (tiêu đề, đề bài, chủ đề…)') + '<div class="llist" id="wsList">' + d.items.map(function (it, i) {
       var rub = parseJsonField(it.rubric_json, {});
-      var pv = String(it.prompt_vi || ''); if (pv.length > 140) pv = pv.substr(0, 137) + '…';
-      return lrow({ num: i + 1, title: esc(it.title), sub: esc(pv), bar: false, meta: rub.focus ? '🎯 ' + esc(rub.focus) : '', onclick: 'go(\'' + type + '\',{id:' + jsq(it.id) + '})',
+      var cut = function (s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.substr(0, n - 1) + '…' : s; };
+      var foc = String(rub.focus || '').split(/\s*[,;·]\s*/).filter(String);
+      return lrow({ num: i + 1, title: esc(it.title), sub: '🇩🇪 ' + esc(cut(it.prompt_de, 170)), sub2: it.prompt_vi ? '🇻🇳 ' + esc(cut(it.prompt_vi, 170)) : '', bar: false,
+        below: foc.length ? '<span class="lfoc-l">Ngữ pháp cần dùng:</span>' + foc.map(function (f) { return '<span class="chip lfoc">' + esc(f) + '</span>'; }).join('') : '',
+        onclick: 'go(\'' + type + '\',{id:' + jsq(it.id) + '})',
         data: psData(it.title, it.prompt_de, it.prompt_vi, rub.focus, it.sample_answer, it.sample_answer_vi), actions: aeBtn('Writing_Speaking', it.id) });
     }).join('') + '</div>' : '<div class="card empty">Chưa có đề cho cấp ' + esc(S.level) + '.</div>') +
       (type === 'schreiben' ? '<div class="card" style="margin-top:16px"><h3>✨ Đề tự do</h3><p class="small muted">Dán đề bài và bài viết của riêng bạn để AI chấm.</p><button class="btn ghost" onclick="go(\'schreiben\',{id:\'free\'})">Viết bài tự do</button></div>' : '');
