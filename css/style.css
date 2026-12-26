@@ -414,5 +414,11 @@ body.fb-capturing #fbBtn, body.fb-capturing .modal-wrap { display: none !importa
 .dlg.success h3 { color: #15803d; }
 .dlg-copy { width: 100%; margin-top: 8px; font-family: monospace; }
 .pay-ok { color: #15803d; font-weight: 700; }
+/* Học thử */
+.chip.trial { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.ub-trial { background: #a7f3d0 !important; color: #065f46 !important; }
+.trial-banner { margin-top: 14px; background: #ecfdf5; border-color: #a7f3d0; color: #065f46; display: block; }
+.trial-banner.end { background: #fff7ed; border-color: #fed7aa; color: #9a3412; }
+.trial-hero { margin-top: 14px; background: rgba(253,230,138,.18); border: 1px dashed rgba(253,230,138,.6); padding: 8px 12px; border-radius: 10px; display: inline-block; }
 @keyframes dlgFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes dlgPop { from { transform: scale(.95); opacity: 0; } to { transform: none; opacity: 1; } }

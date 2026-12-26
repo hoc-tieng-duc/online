@@ -289,7 +289,7 @@ function renderNav() {
       (S.user.role === 'ADMIN' ? a('admin', '⚙️ Admin', 'admin') : '');
     var nm = String(S.user.full_name || S.user.email || '').trim();
     ub = '<a href="#" class="ub-acc' + (S.route === 'account' ? ' active' : '') + '" title="Tài khoản" onclick="go(\'account\');return false;"><span class="ub-av">' + esc((nm.split(' ').pop() || '?').charAt(0).toUpperCase()) + '</span>' +
-      '<span class="ub-name">' + esc(nm.split(' ').pop()) + '</span>' + (S.user.plan === 'VIP' ? '<span class="ub-vip">VIP</span>' : '') + '</a>';
+      '<span class="ub-name">' + esc(nm.split(' ').pop()) + '</span>' + (S.user.plan === 'VIP' ? '<span class="ub-vip">VIP</span>' : S.user.trial ? '<span class="ub-vip ub-trial" title="Đang học thử đầy đủ mọi cấp độ">Thử ' + trialLeft() + ' ngày</span>' : '') + '</a>';
   }
   $('nav').innerHTML = h;
   var ubx = $('userBox'); if (ubx) ubx.innerHTML = ub;
@@ -299,7 +299,7 @@ function scrollToPricing() { if (S.route !== 'landing') go('landing'); setTimeou
 
 function levelPills(current, fn) {
   var free = (S.info && S.info.free_levels) || ['A1'];
-  var vip = S.user && S.user.plan === 'VIP';
+  var vip = hasFull();
   return '<div class="pills">' + LEVELS.map(function (lv) {
     var locked = free.indexOf(lv) < 0 && !vip;
     return '<button class="' + (lv === current ? 'on' : '') + '" onclick="' + fn + '(\'' + lv + '\')">' + lv + (locked ? ' <span class="lk">🔒</span>' : '') + '</button>';
@@ -314,8 +314,17 @@ function planList() {
   var pr = info.prices || {};
   return Object.keys(pr).map(function (k) { var p = pr[k]; return { key: k, label: p.label, days: p.days, price: p.price, featured: k === '1y' }; });
 }
+/* Quyền học đầy đủ (VIP còn hạn hoặc đang học thử) và số ngày học thử còn lại */
+function hasFull() { return !!(S.user && (S.user.full_access || S.user.plan === 'VIP')); }
+function trialLeft() {
+  var u = S.user; if (!u || !u.trial || !u.trial_expires_at) return 0;
+  return Math.max(1, Math.ceil((new Date(u.trial_expires_at).getTime() - Date.now()) / 86400000));
+}
+function trialEnded() { var u = S.user; return !!(u && u.plan !== 'VIP' && !u.trial && u.trial_expires_at && new Date(u.trial_expires_at).getTime() <= Date.now()); }
+function refreshInfo() { return call('publicInfo').then(function (i) { S.info = i; renderNav(); return i; }).catch(function () { }); }
 function lockedBox(level) {
   return '<div class="card" style="text-align:center"><div style="font-size:40px">🔒</div><h3>Cấp độ ' + esc(level) + ' dành cho học viên VIP</h3>' +
+    (trialEnded() ? '<p class="muted">Thời gian học thử ' + (S.info && S.info.trial_days ? S.info.trial_days + ' ngày ' : '') + 'của bạn đã kết thúc (' + fmtDate(S.user.trial_expires_at, true) + '). Bạn vẫn học miễn phí được cấp ' + esc(((S.info && S.info.free_levels) || ['A1']).join(', ')) + '.</p>' : '') +
     '<p class="muted">Nâng cấp để mở khóa toàn bộ từ vựng, ngữ pháp, bài đọc/nghe, đề thi và nhiều lượt chấm AI hơn.</p>' +
     '<button class="btn yellow lg" onclick="go(\'vip\')">⭐ Xem gói VIP</button></div>';
 }
@@ -342,7 +351,7 @@ function applyMe(d) {
   if (d.stats && d.stats.level) { S.level = d.stats.level; store('dm_level', S.level); }
 }
 function refreshMe() { return call('me').then(function (d) { applyMe(d); renderNav(); return d; }); }
-function clearSession() { S.token = ''; S.user = null; S.stats = null; S.srs = {}; store('dm_token', null); renderNav(); }
+function clearSession() { S.token = ''; S.user = null; S.stats = null; S.srs = {}; S.cache = {}; store('dm_token', null); renderNav(); refreshInfo(); }
 
 /* =====================================================================
  * TRANG CHỦ (Landing)
@@ -368,6 +377,7 @@ function viewLanding() {
     '<h1>' + esc(info.site_name || window.SITE_NAME) + '</h1><p>' + esc(info.slogan || 'Học tiếng Đức bài bản với lộ trình CEFR, flashcard thông minh và Giám khảo AI.') + '</p>' +
     '<div class="row" style="margin-top:18px"><button class="btn yellow lg" onclick="go(\'register\')">Bắt đầu miễn phí</button>' +
     '<button class="btn ghost lg" style="color:#fff;border-color:rgba(255,255,255,.4)" onclick="go(\'map\')">Xem bản đồ khóa học</button></div>' +
+    (info.trial_days ? '<p class="trial-hero">🎁 Đăng ký là được <b>học thử đầy đủ A1–C2 trong ' + info.trial_days + ' ngày</b>, không cần thanh toán.</p>' : '') +
     '<p class="small" style="margin-top:14px">✓ Bài test đầu vào 10 phút · ✓ Lộ trình cá nhân hóa · ✓ Học miễn phí cấp ' + esc((info.free_levels || ['A1']).join(', ')) + '</p></div>' + demo + '</section>' +
 
     '<div class="section-title"><h2>Bạn sẽ học gì?</h2></div><div class="grid g3">' +
@@ -449,7 +459,10 @@ function doRegister(ev) {
 }
 function afterAuth(d) {
   S.token = d.token; store('dm_token', d.token);
+  S.cache = {};
+  refreshInfo(); // bảng giá/gói thử theo đúng tài khoản vừa đăng nhập (không dùng lại của tài khoản trước)
   return refreshMe().then(function () {
+    if (S.user && S.user.trial && S.justRegistered) toast('🎁 Bạn được học thử đầy đủ mọi cấp độ trong ' + trialLeft() + ' ngày!', 'ok');
     toast('Xin chào ' + S.user.full_name + '!', 'ok');
     if (S.justRegistered) { S.justRegistered = false; return go('placement'); }
     var a = S.after; S.after = null;
@@ -497,12 +510,16 @@ function viewDashboard() {
   var learned = Object.keys(S.srs).length;
   var vipLine = u.plan === 'VIP'
     ? '<span class="chip vip">⭐ VIP' + (u.vip_expires_at && u.role !== 'ADMIN' ? ' đến ' + fmtDate(u.vip_expires_at) : '') + '</span>'
+    : u.trial ? '<span class="chip trial">🎁 Học thử đầy đủ A1–C2 · còn ' + trialLeft() + ' ngày</span> <a href="#" onclick="go(\'vip\');return false;" class="small">Nâng cấp VIP</a>'
     : '<span class="chip">Gói Miễn phí</span> <a href="#" onclick="go(\'vip\');return false;" class="small">Nâng cấp</a>';
+  var trialBanner = u.trial ? '<div class="banner trial-banner">🎁 Bạn đang <b>học thử miễn phí toàn bộ A1–C2</b> (từ vựng, ngữ pháp, đọc, nghe, nói, viết, đề thi VIP) đến <b>' + fmtDate(u.trial_expires_at, true) + '</b> — còn <b>' + trialLeft() + ' ngày</b>. ' +
+      'Sau đó tài khoản về gói Miễn phí (cấp ' + esc(((S.info && S.info.free_levels) || ['A1']).join(', ')) + '); tiến độ học vẫn được giữ. <a href="#" onclick="go(\'vip\');return false;">Xem gói VIP</a></div>'
+    : trialEnded() ? '<div class="banner trial-banner end">⏰ Thời gian học thử đã kết thúc ngày ' + fmtDate(u.trial_expires_at) + '. Bạn đang dùng gói Miễn phí (cấp ' + esc(((S.info && S.info.free_levels) || ['A1']).join(', ')) + '). Tiến độ học vẫn được giữ — <a href="#" onclick="go(\'vip\');return false;">nâng cấp VIP</a> để học tiếp mọi cấp độ.</div>' : '';
   var sk = st.skills || {};
   var noPlacement = !st.placement;
   app.innerHTML =
     '<div class="row"><div><h1 style="margin:0">Hallo, ' + esc(u.full_name) + '! 👋</h1><div class="row small" style="margin-top:6px">' + vipLine +
-    '<span class="chip">Cấp độ: ' + esc(S.level) + '</span></div></div><span class="spacer"></span>' + levelPills(S.level, 'dashSetLevel') + '</div>' +
+    '<span class="chip">Cấp độ: ' + esc(S.level) + '</span></div></div><span class="spacer"></span>' + levelPills(S.level, 'dashSetLevel') + '</div>' + trialBanner +
     (noPlacement ? '<div class="banner" style="margin-top:16px"><span style="font-size:26px">🎯</span><div><b>Làm bài test đầu vào 10 phút</b><div class="small muted">Để hệ thống gợi ý cấp độ phù hợp với bạn.</div></div><span class="spacer"></span><button class="btn" onclick="go(\'placement\')">Làm ngay</button></div>' : '') +
     '<div class="grid g4" style="margin-top:18px">' +
     '<div class="card kpi"><span class="l">🔥 Chuỗi ngày học</span><span class="v">' + (st.streak || 0) + ' ngày</span><span class="small muted">Kỷ lục: ' + (st.best_streak || 0) + '</span></div>' +
@@ -541,7 +558,9 @@ function logActivity(payload) {
 function viewAccount() {
   var u = S.user, st = S.stats || {};
   app.innerHTML = '<h1>Tài khoản của tôi</h1><div class="grid g2">' +
-    '<div class="card"><h3>Thông tin</h3><p>Email: <b>' + esc(u.email) + '</b></p><p>Gói: ' + (u.plan === 'VIP' ? '<span class="chip vip">VIP</span> ' + (u.vip_expires_at ? 'hết hạn ' + fmtDate(u.vip_expires_at, true) : '') : '<span class="chip">Miễn phí</span> <button class="btn sm yellow" onclick="go(\'vip\')">Nâng cấp</button>') + '</p>' +
+    '<div class="card"><h3>Thông tin</h3><p>Email: <b>' + esc(u.email) + '</b></p><p>Gói: ' + (u.plan === 'VIP' ? '<span class="chip vip">VIP</span> ' + (u.vip_expires_at ? 'hết hạn ' + fmtDate(u.vip_expires_at, true) : '')
+      : u.trial ? '<span class="chip trial">🎁 Học thử đầy đủ</span> đến ' + fmtDate(u.trial_expires_at, true) + ' (còn ' + trialLeft() + ' ngày) <button class="btn sm yellow" onclick="go(\'vip\')">Nâng cấp</button>'
+      : '<span class="chip">Miễn phí</span>' + (trialEnded() ? ' <span class="small muted">(đã hết học thử ' + fmtDate(u.trial_expires_at) + ')</span>' : '') + ' <button class="btn sm yellow" onclick="go(\'vip\')">Nâng cấp</button>') + '</p>' +
     '<label>Họ tên</label><input type="text" id="acName" value="' + esc(u.full_name) + '"><button class="btn sm" style="margin-top:10px" onclick="saveProfile(this)">Lưu họ tên</button>' +
     '<hr style="margin:20px 0;border:0;border-top:1px solid #eee"><button class="btn ghost" onclick="logout()">Đăng xuất</button></div>' +
     '<div class="card"><h3>Cài đặt học tập</h3><label>Mục tiêu XP mỗi ngày</label><input type="number" id="acGoal" min="10" max="300" value="' + (st.goal || 30) + '">' +
@@ -565,7 +584,7 @@ function changePw(b) {
  * ===================================================================== */
 function viewVip() {
   var u = S.user;
-  app.innerHTML = '<h1>⭐ Nâng cấp VIP</h1>' + (u.plan === 'VIP' ? '<div class="banner">Bạn đang là VIP' + (u.vip_expires_at && u.role !== 'ADMIN' ? ' đến <b>' + fmtDate(u.vip_expires_at, true) + '</b>. Mua thêm sẽ được cộng dồn thời hạn.' : '.') + '</div>' : '') +
+  app.innerHTML = '<h1>⭐ Nâng cấp VIP</h1>' + (u.trial ? '<div class="banner trial-banner">🎁 Bạn đang học thử đầy đủ đến <b>' + fmtDate(u.trial_expires_at, true) + '</b> (còn ' + trialLeft() + ' ngày). Mua VIP bây giờ: thời hạn VIP tính từ lúc thanh toán.</div>' : '') + (u.plan === 'VIP' ? '<div class="banner">Bạn đang là VIP' + (u.vip_expires_at && u.role !== 'ADMIN' ? ' đến <b>' + fmtDate(u.vip_expires_at, true) + '</b>. Mua thêm sẽ được cộng dồn thời hạn.' : '.') + '</div>' : '') +
     '<p class="muted">Thanh toán chuyển khoản qua mã QR (VietQR). Hệ thống tự động kích hoạt VIP sau khi nhận được tiền, thường trong vòng 1 phút.</p>' +
     (u.role === 'ADMIN' ? '<div class="banner small">🧪 Bạn đang dùng tài khoản Admin: mọi đơn tạo ở đây là <b>đơn THỬ</b>, không tính doanh thu. Có thể giả lập đã nhận tiền ở Admin → 💳 Giao dịch.</div>' : '') +
     '<div class="grid g3" id="vipPlans">' + planList().map(function (p) {

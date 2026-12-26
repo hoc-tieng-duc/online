@@ -44,7 +44,7 @@ function adDash() {
 /* ---------------------------- Người dùng (CRM) ---------------------------- */
 var AD = { filter: 'ALL', q: '' };
 function adUsers() {
-  adBody('<div class="row"><div class="pills" id="adFilter">' + [['ALL', 'Tất cả'], ['FREE', 'Free'], ['VIP', 'VIP'], ['EXPIRING', 'Sắp hết hạn (7 ngày)'], ['LOCKED', 'Đã khóa']].map(function (f) {
+  adBody('<div class="row"><div class="pills" id="adFilter">' + [['ALL', 'Tất cả'], ['FREE', 'Free'], ['VIP', 'VIP'], ['EXPIRING', 'Sắp hết hạn (7 ngày)'], ['TRIAL', '🎁 Đang học thử'], ['LOCKED', 'Đã khóa']].map(function (f) {
     return '<button class="' + (AD.filter === f[0] ? 'on' : '') + '" onclick="AD.filter=\'' + f[0] + '\';adUsers()">' + f[1] + '</button>';
   }).join('') + '</div><span class="spacer"></span><input type="text" id="adQ" style="max-width:280px" placeholder="Tìm email / tên…" value="' + esc(AD.q) + '" onkeydown="if(event.key===\'Enter\'){AD.q=this.value;adLoadUsers()}">' +
     '<button class="btn sm" onclick="AD.q=$(\'adQ\').value;adLoadUsers()">Tìm</button></div><div id="adUserList" style="margin-top:14px"></div>');
@@ -57,7 +57,7 @@ function adLoadUsers() {
     $('adUserList').innerHTML = '<p class="small muted">' + d.total + ' người dùng</p><div class="table-scroll"><table class="list"><tr><th>Họ tên / Email</th><th>Gói</th><th>Hạn VIP</th><th>Cấp</th><th>Từ đã học</th><th>Streak</th><th>Hoạt động cuối</th><th></th></tr>' +
       d.users.map(function (u) {
         return '<tr><td><b>' + esc(u.full_name) + '</b>' + (u.role === 'ADMIN' ? ' <span class="chip">ADMIN</span>' : '') + (u.status === 'LOCKED' ? ' <span class="chip bad">Khóa</span>' : '') + '<div class="small muted">' + esc(u.email) + '</div></td>' +
-          '<td>' + (u.plan === 'VIP' ? '<span class="chip vip">VIP</span>' : '<span class="chip">Free</span>') + '</td><td class="small">' + fmtDate(u.vip_expires_at) + '</td><td>' + esc(u.level || '') + '</td>' +
+          '<td>' + (u.plan === 'VIP' ? '<span class="chip vip">VIP</span>' : u.trial ? '<span class="chip trial" title="Học thử đến ' + esc(fmtDate(u.trial_expires_at, true)) + '">🎁 Thử</span>' : '<span class="chip">Free</span>') + '</td><td class="small">' + (u.plan === 'VIP' ? fmtDate(u.vip_expires_at) : u.trial ? 'thử đến ' + fmtDate(u.trial_expires_at) : fmtDate(u.vip_expires_at)) + '</td><td>' + esc(u.level || '') + '</td>' +
           '<td>' + u.vocab_learned + '</td><td>' + u.streak + '</td><td class="small">' + fmtDate(u.last_active, true) + '</td>' +
           '<td><button class="btn sm" onclick="adUserDetail(' + jsq(u.user_id) + ')">Xem chi tiết</button></td></tr>';
       }).join('') + '</table></div>';
@@ -648,7 +648,7 @@ function adSetTestRun(code, isTest) {
  * ===================================================================== */
 var DBV = { table: 'Users', q: '', page: 0, data: null, tables: null };
 var DB_HINT = {
-  role: 'USER hoặc ADMIN', status: 'ACTIVE hoặc LOCKED', plan: 'FREE hoặc VIP', vip_expires_at: 'dd/MM/yyyy hoặc dd/MM/yyyy HH:mm (giờ VN)', level: 'A1–C2',
+  role: 'USER hoặc ADMIN', status: 'ACTIVE hoặc LOCKED', plan: 'FREE hoặc VIP', vip_expires_at: 'dd/MM/yyyy hoặc dd/MM/yyyy HH:mm (giờ VN)', trial_expires_at: 'Hạn học thử: dd/MM/yyyy (giờ VN). Để trống = không học thử', level: 'A1–C2',
   gia_vnd: 'Giá (đồng), VD 99000', so_ngay: 'Số ngày VIP', dang_ban: 'TRUE = đang bán, FALSE = ẩn', goi_thu: 'TRUE = gói thử (không tính doanh thu, chỉ Admin/email thử thấy)',
   noi_bat: 'TRUE = làm nổi bật', thu_tu: 'Số thứ tự hiển thị', ma_goi: 'Mã gói, không dấu, VD 1m, 6m, 1y'
 };

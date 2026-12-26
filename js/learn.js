@@ -441,7 +441,7 @@ function grammarTable(head) {
 function gtRender() {
   var q = foldText($('gtQ').value), lv = $('gtLv').value, st = $('gtSt').value;
   var done = (S.stats && S.stats.grammar_done) || {};
-  var free = (S.info && S.info.free_levels) || ['A1'], vip = S.user && S.user.plan === 'VIP';
+  var free = (S.info && S.info.free_levels) || ['A1'], vip = hasFull();
   var arr = GT.filter(function (g) {
     if (lv && g.level !== lv) return false;
     if (st === 'done' && done[g.id] === undefined) return false;
