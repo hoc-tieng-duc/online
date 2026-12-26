@@ -57,12 +57,13 @@ function viewWsList(type, p) {
     var intro = type === 'sprechen'
       ? 'Mỗi đề có tình huống, bài nói mẫu và tiêu chí chấm. Luyện với giám khảo AI theo lượt: giám khảo hỏi – bạn trả lời, hoặc bạn hỏi – giám khảo trả lời. Câu trả lời được ghi lại và chấm từng câu khi kết thúc.'
       : 'Mỗi đề có bài mẫu và tiêu chí chấm. Viết cả bài để AI chấm và gạch chân lỗi, hoặc trao đổi viết theo lượt với giám khảo AI rồi chấm từng câu.';
-    app.innerHTML = head + '<p class="muted">' + intro + '</p>' + (d.items.length ? '<div class="grid g2">' + d.items.map(function (it, i) {
+    app.innerHTML = head + '<p class="muted">' + intro + '</p>' + (d.items.length ? pageSearch('wsList', type === 'sprechen' ? 'Tìm đề nói ' + S.level + ' (tiêu đề, tình huống, chủ đề…)' : 'Tìm đề viết ' + S.level + ' (tiêu đề, đề bài, chủ đề…)') + '<div class="grid g2" id="wsList">' + d.items.map(function (it, i) {
       var rub = parseJsonField(it.rubric_json, {});
-      return '<div class="card click" onclick="go(\'' + type + '\',{id:' + jsq(it.id) + '})"><div class="row"><span class="chip">' + (i + 1) + '</span><h3 style="margin:0;flex:1">' + esc(it.title) + '</h3></div>' +
+      return '<div class="card click"' + psData(it.title, it.prompt_de, it.prompt_vi, rub.focus, it.sample_answer, it.sample_answer_vi) + ' onclick="go(\'' + type + '\',{id:' + jsq(it.id) + '})"><div class="row"><span class="chip">' + (i + 1) + '</span><h3 style="margin:0;flex:1">' + esc(it.title) + '</h3>' + aeBtn('Writing_Speaking', it.id) + '</div>' +
         '<p class="small muted">' + esc(it.prompt_vi || '') + '</p>' + (rub.focus ? '<div class="small"><span class="chip">🎯 ' + esc(rub.focus) + '</span></div>' : '') + '</div>';
     }).join('') + '</div>' : '<div class="card empty">Chưa có đề cho cấp ' + esc(S.level) + '.</div>') +
       (type === 'schreiben' ? '<div class="card" style="margin-top:16px"><h3>✨ Đề tự do</h3><p class="small muted">Dán đề bài và bài viết của riêng bạn để AI chấm.</p><button class="btn ghost" onclick="go(\'schreiben\',{id:\'free\'})">Viết bài tự do</button></div>' : '');
+    if ($('wsList')) psFilter('wsList');
   }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
 }
 function sprechenLevel(lv) { setLevel(lv); viewSprechen({}); }
@@ -72,7 +73,7 @@ function wsLeft(it, type, d) {
   var rub = parseJsonField(it.rubric_json, {}), rp = parseJsonField(it.role_play_json, {});
   var idx = d.items.indexOf(it), prev = d.items[idx - 1], next = d.items[idx + 1];
   return '<div class="pane-head"><button class="btn ghost sm" onclick="stopAllTalk();go(\'' + type + '\')">← Danh sách đề</button><span class="chip">' + esc(it.level) + ' · ' + (idx + 1) + '/' + d.items.length + '</span>' +
-    (prev ? '<button class="btn ghost sm" onclick="stopAllTalk();go(\'' + type + '\',{id:' + jsq(prev.id) + '})">◀</button>' : '') + (next ? '<button class="btn ghost sm" onclick="stopAllTalk();go(\'' + type + '\',{id:' + jsq(next.id) + '})">▶</button>' : '') + '</div>' +
+    (prev ? '<button class="btn ghost sm" onclick="stopAllTalk();go(\'' + type + '\',{id:' + jsq(prev.id) + '})">◀</button>' : '') + (next ? '<button class="btn ghost sm" onclick="stopAllTalk();go(\'' + type + '\',{id:' + jsq(next.id) + '})">▶</button>' : '') + aeBtn('Writing_Speaking', it.id, null, 'Sửa đề') + '</div>' +
     '<h2 style="margin:10px 0 6px">' + esc(it.title) + '</h2>' +
     '<div class="theory" style="white-space:pre-wrap"><b>Đề bài</b>\n' + esc(it.prompt_de) + ' ' + speakBtn(it.prompt_de) + trBox(it.prompt_vi, true) +
     (rp.goal_vi ? '<div class="small muted" style="margin-top:6px">🎯 Mục tiêu: ' + esc(rp.goal_vi) + '</div>' : '') +

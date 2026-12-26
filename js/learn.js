@@ -54,12 +54,12 @@ function askAi(q) { go('ai', { tab: 'tutor', q: q }); }
 function askAiBtn(q, label) { return '<button type="button" class="btn ghost sm" onclick="event.stopPropagation();askAi(' + jsq(q) + ')">🤖 ' + (label || 'Hỏi AI') + '</button>'; }
 
 /* Câu hỏi trắc nghiệm: bản dịch câu hỏi hiện ngay dưới câu hỏi, bản dịch đáp án dưới từng đáp án */
-function qHtml(q, i, domId, pickFn) {
+function qHtml(q, i, domId, pickFn, ref) {
   var ovi = q.options_vi || [];
   var hasTr = !!(q.q_vi || ovi.length);
   var hid = trAuto() ? '' : ' hidden';
   return '<div class="ex" id="' + domId + '"><div class="q">' + (i + 1) + '. ' + esc(q.q) +
-    (hasTr ? ' <button type="button" class="tr-btn qtr-btn" onclick="toggleQTr(this)">' + (trAuto() ? QTR_HIDE : QTR_SHOW) + '</button>' : '') + '</div>' +
+    (hasTr ? ' <button type="button" class="tr-btn qtr-btn" onclick="toggleQTr(this)">' + (trAuto() ? QTR_HIDE : QTR_SHOW) + '</button>' : '') + (ref ? aeBtn(ref.tab, ref.id, ref.path) : '') + '</div>' +
     (q.q_vi ? '<div class="qtr q-vi' + hid + '">' + esc(q.q_vi) + '</div>' : '') +
     '<div class="opts">' + (q.options || []).map(function (o, j) {
       return '<button type="button" class="opt" onclick="' + pickFn(j) + '"><span class="o-l">' + String.fromCharCode(65 + j) + '</span><span class="o-t">' + esc(o) +
@@ -143,14 +143,15 @@ function viewVocab(p) {
       '<div class="tabs" style="margin-top:14px"><button class="' + (p.tab !== 'table' ? 'on' : '') + '" onclick="go(\'vocab\')">📚 Học từ</button>' +
       '<button class="' + (p.tab === 'table' ? 'on' : '') + '" onclick="go(\'vocab\',{tab:\'table\'})">📋 Bảng từ vựng</button></div>';
     if (d.locked) { app.innerHTML = head + lockedBox(S.level); return; }
-    if (p.tab === 'table') { app.innerHTML = head + '<div id="vtBox"></div>'; return vocabTable(d.items, p.topic || ''); }
+    if (p.tab === 'table') { app.innerHTML = head + '<div id="vtBox"></div>'; vocabTable(d.items, p.topic || ''); if (p.q) { $('vtQ').value = p.q; vtRender(); } return; }
     var items = d.items;
     var topics = {};
     items.forEach(function (v) { var t = v.topic || 'Khác'; (topics[t] = topics[t] || []).push(v); });
     var due = dueIds().length;
     var newCount = items.filter(function (v) { return !S.srs[v.id]; }).length;
     var m = vMode();
-    app.innerHTML = head +
+    S.vItems = items;
+    app.innerHTML = head + '<div style="margin-top:14px">' + pageSearch('vTopics', 'Tìm từ vựng ' + S.level + ' (từ tiếng Đức, nghĩa tiếng Việt, ví dụ, chủ điểm…)', 'vocabSearch()') + '</div><div id="vsRes"></div>' +
       '<div class="card" style="margin-bottom:16px"><div class="row"><b>Cách học:</b><div class="pills" id="vmPills">' + Object.keys(VMODES).map(function (k) {
         return '<button class="' + (k === m ? 'on' : '') + '" onclick="setVMode(\'' + k + '\');document.querySelectorAll(\'#vmPills button\').forEach(function(b){b.classList.remove(\'on\')});this.classList.add(\'on\')">' + VMODES[k] + '</button>';
       }).join('') + '</div><span class="small muted">Có thể đổi cách học ngay trong lúc học.</span></div></div>' +
@@ -158,15 +159,34 @@ function viewVocab(p) {
       '<div class="card"><h3>📅 Ôn tập hôm nay</h3><p class="kpi"><span class="v">' + due + '</span><span class="l">thẻ đến hạn (mọi cấp độ)</span></p><button class="btn yellow block" ' + (due ? '' : 'disabled') + ' onclick="go(\'vocab\',{mode:\'review\'})">Ôn tập</button></div>' +
       '<div class="card"><h3>✨ Học từ mới</h3><p class="kpi"><span class="v">' + newCount + '</span><span class="l">từ ' + S.level + ' chưa học / ' + items.length + ' từ</span></p><div class="row"><button class="btn" ' + (newCount ? '' : 'disabled') + ' onclick="startLearn(\'\',10)">10 từ mới</button><button class="btn light" ' + (newCount ? '' : 'disabled') + ' onclick="startLearn(\'\',20)">20 từ</button></div></div>' +
       '<div class="card"><h3>🎨 Mã màu giống</h3><p><span class="der">der</span> giống đực · <span class="die">die</span> giống cái · <span class="das">das</span> giống trung</p><p class="small muted">Phím tắt: ← → chuyển từ, Space lật thẻ, 1–4 chọn đáp án / mức độ nhớ, Enter kiểm tra.</p></div></div>' +
-      '<div class="section-title"><h2>Chủ điểm</h2><span class="muted small">' + Object.keys(topics).length + ' chủ điểm</span></div><div class="grid g3">' +
+      '<div class="section-title"><h2>Chủ điểm</h2><span class="muted small">' + Object.keys(topics).length + ' chủ điểm</span></div><div class="grid g3" id="vTopics">' +
       Object.keys(topics).map(function (t) {
         var arr = topics[t]; var learned = arr.filter(function (v) { return S.srs[v.id]; }).length;
-        return '<div class="card"><h3>' + esc(t) + '</h3><div class="progress"><div style="width:' + (learned * 100 / arr.length) + '%"></div></div>' +
+        return '<div class="card"' + psData(t, arr.map(function (v) { return v.word + ' ' + v.meaning_vi; }).join(' ')) + '><h3>' + esc(t) + '</h3><div class="progress"><div style="width:' + (learned * 100 / arr.length) + '%"></div></div>' +
           '<p class="small muted">' + learned + ' / ' + arr.length + ' từ đã học</p><div class="row"><button class="btn sm" onclick="startTopic(' + jsq(t) + ')">Học</button>' +
           '<button class="btn sm ghost" onclick="go(\'vocab\',{tab:\'table\',topic:' + jsq(t) + '})">Danh sách</button></div></div>';
       }).join('') + '</div>';
+    vocabSearch();
   }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
 }
+/* Tìm từ ngay trên trang Từ vựng: hiện danh sách từ khớp + lọc thẻ chủ điểm */
+function vocabSearch() {
+  psFilter('vTopics');
+  var q = psQuery(), box = $('vsRes'); if (!box) return;
+  if (!q) { box.innerHTML = ''; return; }
+  var hits = (S.vItems || []).filter(function (v) { return psMatch(foldText([v.article, v.word, v.plural, v.meaning_vi, v.example_de, v.example_vi, v.synonyms, v.topic].join(' ')), q); });
+  var c = $('psCount'); if (c) c.textContent = hits.length + ' từ khớp';
+  var em = $('vTopicsEmpty'); if (em) em.style.display = 'none';
+  box.innerHTML = '<div class="card vs-res" style="margin-bottom:16px"><div class="row"><h3 style="margin:0">🔎 ' + hits.length + ' từ khớp „' + esc($('psQ').value) + '“</h3><span class="spacer"></span>' +
+    (hits.length ? '<button class="btn sm" onclick="runStudy(vsHits(),\'list\',\'Kết quả tìm kiếm\')">▶ Học các từ này</button>' : '') +
+    (hits.length > 20 ? '<button class="btn sm ghost" onclick="go(\'vocab\',{tab:\'table\',q:$(\'psQ\').value})">Xem tất cả trong bảng</button>' : '') + '</div>' +
+    (hits.length ? '<div class="table-scroll" style="margin-top:10px"><table class="list vt">' + hits.slice(0, 20).map(function (v) {
+      var art = artClass(v.article);
+      return '<tr><td><span class="' + art + '">' + esc(v.article) + '</span> <b class="' + art + '">' + esc(v.word) + '</b>' + (v.plural && v.plural !== '—' ? '<div class="small muted">' + esc(v.plural) + '</div>' : '') + '</td><td>' + esc(v.meaning_vi) + '</td><td class="small">' + esc(v.example_de) + trBox(v.example_vi, true) + '</td><td class="small muted">' + esc(v.topic || '') + '</td>' +
+        '<td class="nowrap">' + speakBtn((v.article ? v.article + ' ' : '') + v.word) + ' ' + (S.srs[v.id] ? '<span title="Đã học">✓</span>' : '<button class="btn sm light" title="Lưu vào flashcard" onclick="addToFlashcards(' + jsq(v.id) + ');this.outerHTML=\'✓\'">+</button>') + aeBtn('Vocab', v.id) + '</td></tr>';
+    }).join('') + '</table></div>' : '<p class="muted small" style="margin:8px 0 0">Không có từ nào khớp ở cấp ' + esc(S.level) + '. Thử cấp độ khác hoặc từ khóa ngắn hơn.</p>') + '</div>';
+}
+function vsHits() { var q = psQuery(); return (S.vItems || []).filter(function (v) { return psMatch(foldText([v.article, v.word, v.plural, v.meaning_vi, v.example_de, v.example_vi, v.synonyms, v.topic].join(' ')), q); }); }
 function vocabLevel(lv) { setLevel(lv); viewVocab({ tab: S.params.tab }); }
 
 /* ----- Bảng từ vựng: tìm, lọc, phân trang ----- */
@@ -174,6 +194,7 @@ var VT = null;
 function vocabTable(items, topic) {
   var topics = {}; items.forEach(function (v) { topics[v.topic || 'Khác'] = 1; });
   VT = { items: items, page: 0, per: 50 };
+  S.aeHook = function (saved) { aePatchList(VT.items, saved); if ($('vtTable')) vtRender(); };
   $('vtBox').innerHTML = '<div class="card vt-filters"><div class="row">' +
     '<input type="text" id="vtQ" placeholder="Tìm từ, nghĩa, ví dụ…" oninput="VT.page=0;vtRender()" style="flex:2;min-width:180px">' +
     '<select id="vtTopic" onchange="VT.page=0;vtRender()" style="flex:1;min-width:150px"><option value="">Tất cả chủ điểm</option>' + Object.keys(topics).map(function (t) { return '<option' + (t === topic ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select>' +
@@ -184,7 +205,7 @@ function vocabTable(items, topic) {
   vtRender();
 }
 function vtFiltered() {
-  var q = normText($('vtQ').value), t = $('vtTopic').value, ty = $('vtType').value, st = $('vtSt').value;
+  var q = foldText($('vtQ').value), t = $('vtTopic').value, ty = $('vtType').value, st = $('vtSt').value;
   var verbSet = VERBS ? VERBS.reduce(function (m, v) { m[v.infinitive] = 1; return m; }, {}) : null;
   return VT.items.filter(function (v) {
     if (t && (v.topic || 'Khác') !== t) return false;
@@ -192,7 +213,7 @@ function vtFiltered() {
     if (ty && kind !== ty) return false;
     if (st === 'new' && S.srs[v.id]) return false;
     if (st === 'done' && !S.srs[v.id]) return false;
-    return !q || normText([v.article, v.word, v.plural, v.meaning_vi, v.example_de, v.example_vi, v.synonyms].join(' ')).indexOf(q) >= 0;
+    return psMatch(foldText([v.article, v.word, v.plural, v.meaning_vi, v.example_de, v.example_vi, v.synonyms].join(' ')), q);
   });
 }
 function vtRender() {
@@ -208,7 +229,7 @@ function vtRender() {
         '<td>' + esc(v.plural && v.plural !== '—' ? v.plural : '') + '</td><td>' + esc(v.meaning_vi) + (v.synonyms ? '<div class="small muted">≈ ' + esc(v.synonyms) + '</div>' : '') + '</td>' +
         '<td class="small">' + esc(v.example_de) + trBox(v.example_vi, true) + '</td><td class="small">' + esc(v.topic || '') + '</td><td><span class="chip">' + esc(v.level) + '</span></td>' +
         '<td class="nowrap">' + speakBtn((v.article ? v.article + ' ' : '') + v.word) + ' ' + (S.srs[v.id] ? '<span title="Đã học">✓</span>' : '<button class="btn sm light" title="Lưu vào flashcard" onclick="addToFlashcards(' + jsq(v.id) + ');this.outerHTML=\'✓\'">+</button>') +
-        ' <button class="btn sm ghost" title="Hỏi AI về từ này" onclick="askAi(' + jsq('Giải thích từ „' + (v.article ? v.article + ' ' : '') + v.word + '“ (' + v.meaning_vi + '): cách dùng, ví dụ, từ hay đi kèm.') + ')">🤖</button></td></tr>';
+        ' <button class="btn sm ghost" title="Hỏi AI về từ này" onclick="askAi(' + jsq('Giải thích từ „' + (v.article ? v.article + ' ' : '') + v.word + '“ (' + v.meaning_vi + '): cách dùng, ví dụ, từ hay đi kèm.') + ')">🤖</button>' + aeBtn('Vocab', v.id) + '</td></tr>';
     }).join('') + '</table></div>' +
     (pages > 1 ? '<div class="row" style="justify-content:center;margin-top:12px"><button class="btn sm ghost" ' + (VT.page ? '' : 'disabled') + ' onclick="VT.page--;vtRender()">◀</button><span class="small">Trang ' + (VT.page + 1) + ' / ' + pages + '</span><button class="btn sm ghost" ' + (VT.page < pages - 1 ? '' : 'disabled') + ' onclick="VT.page++;vtRender()">▶</button></div>' : '');
 }
@@ -250,6 +271,7 @@ function runStudy(list, src, title) {
   var lvPool = (S.cache['vocab_' + S.level] || {}).items || [];
   VS = { list: list.slice(), i: 0, src: src, title: title, flipped: false, res: {}, pool: lvPool.length >= 8 ? lvPool : list, rev: false, opts: {} };
   setFit(true);
+  S.aeHook = function (saved) { aePatchList(VS.list, saved); aePatchList(VS.pool, saved); renderStudy(); };
   renderStudy();
 }
 function studyMode(m) { setVMode(m); VS.flipped = false; renderStudy(); }
@@ -274,7 +296,7 @@ function renderStudy() {
   if (!VS) return;
   var v = VS.list[VS.i], m = vMode(), n = VS.list.length;
   var top = '<div class="study-top"><button class="btn ghost sm" onclick="flushSrs();setFit(false);go(\'vocab\')">← Thoát</button>' +
-    '<span class="study-title">' + esc(VS.title) + '</span><span class="spacer"></span>' +
+    '<span class="study-title">' + esc(VS.title) + '</span>' + aeBtn('Vocab', v.id, null, 'Sửa từ') + '<span class="spacer"></span>' +
     '<div class="pills sm">' + Object.keys(VMODES).map(function (k) { return '<button class="' + (k === m ? 'on' : '') + '" onclick="studyMode(\'' + k + '\')">' + VMODES[k] + '</button>'; }).join('') + '</div></div>' +
     '<div class="row small" style="gap:8px"><div class="progress" style="flex:1"><div style="width:' + ((VS.i + 1) * 100 / n) + '%"></div></div><b>' + (VS.i + 1) + ' / ' + n + '</b></div>';
   var body = m === 'mcq' ? studyMcq(v) : m === 'type' ? studyType(v) : studyFlash(v);
@@ -391,11 +413,12 @@ function viewGrammar(p) {
     if (p.id) return renderGrammarTopic(d, p.id);
     if (d.locked) { app.innerHTML = head + lockedBox(S.level); return; }
     var done = (S.stats && S.stats.grammar_done) || {};
-    app.innerHTML = head + (d.items.length ? '<div class="grid g2">' + d.items.map(function (g, i) {
+    app.innerHTML = head + (d.items.length ? pageSearch('gList', 'Tìm trong ngữ pháp ' + S.level + ' (tên chủ điểm, tóm tắt, lý thuyết, ví dụ…)') + '<div class="grid g2" id="gList">' + d.items.map(function (g, i) {
       var sc = done[g.id];
-      return '<div class="card click" onclick="go(\'grammar\',{id:' + jsq(g.id) + '})"><div class="row"><span class="chip">' + (i + 1) + '</span><h3 style="margin:0;flex:1">' + esc(g.title) + '</h3>' +
+      return '<div class="card click"' + psData(g.title, g.summary_vi, stripTags(g.theory_html)) + ' onclick="go(\'grammar\',{id:' + jsq(g.id) + '})"><div class="row"><span class="chip">' + (i + 1) + '</span><h3 style="margin:0;flex:1">' + esc(g.title) + '</h3>' + aeBtn('Grammar', g.id) +
         (sc !== undefined ? '<span class="chip ' + (sc >= 80 ? 'ok' : 'warn') + '">' + sc + '%</span>' : '') + '</div><p class="muted small">' + esc(g.summary_vi) + '</p></div>';
     }).join('') + '</div>' : '<div class="card empty">Chưa có chủ điểm ngữ pháp cho cấp ' + esc(S.level) + '.</div>');
+    if ($('gList')) psFilter('gList');
   }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
 }
 function grammarLevel(lv) { setLevel(lv); viewGrammar({}); }
@@ -416,14 +439,14 @@ function grammarTable(head) {
   }).catch(function (e) { app.innerHTML = head + '<div class="card">' + esc(e.message) + '</div>'; });
 }
 function gtRender() {
-  var q = normText($('gtQ').value), lv = $('gtLv').value, st = $('gtSt').value;
+  var q = foldText($('gtQ').value), lv = $('gtLv').value, st = $('gtSt').value;
   var done = (S.stats && S.stats.grammar_done) || {};
   var free = (S.info && S.info.free_levels) || ['A1'], vip = S.user && S.user.plan === 'VIP';
   var arr = GT.filter(function (g) {
     if (lv && g.level !== lv) return false;
     if (st === 'done' && done[g.id] === undefined) return false;
     if (st === 'new' && done[g.id] !== undefined) return false;
-    return !q || normText(g.title + ' ' + g.summary).indexOf(q) >= 0;
+    return psMatch(foldText(g.title + ' ' + g.summary), q);
   });
   $('gtCount').textContent = arr.length + ' chủ điểm';
   $('gtTable').innerHTML = '<div class="table-scroll" style="margin-top:12px"><table class="list"><tr><th>#</th><th>Điểm ngữ pháp</th><th>Tóm tắt</th><th>Cấp</th><th>Bài tập</th><th>Điểm của bạn</th><th></th></tr>' +
@@ -432,7 +455,7 @@ function gtRender() {
       return '<tr><td>' + g.no + '</td><td><b>' + esc(g.title) + '</b></td><td class="small">' + esc(g.summary) + '</td><td><span class="chip">' + g.level + '</span></td><td>' + g.n + ' câu</td>' +
         '<td>' + (sc !== undefined ? '<span class="chip ' + (sc >= 80 ? 'ok' : 'warn') + '">' + sc + '%</span>' : '<span class="muted small">—</span>') + '</td>' +
         '<td class="nowrap">' + (locked ? '🔒' : '<button class="btn sm" onclick="setLevel(\'' + g.level + '\');go(\'grammar\',{id:' + jsq(g.id) + '})">Học</button>') +
-        ' <button class="btn sm ghost" title="Hỏi AI" onclick="askAi(' + jsq('Giải thích điểm ngữ pháp „' + g.title + '“ (cấp ' + g.level + ') kèm ví dụ và lỗi hay gặp.') + ')">🤖</button></td></tr>';
+        ' <button class="btn sm ghost" title="Hỏi AI" onclick="askAi(' + jsq('Giải thích điểm ngữ pháp „' + g.title + '“ (cấp ' + g.level + ') kèm ví dụ và lỗi hay gặp.') + ')">🤖</button>' + aeBtn('Grammar', g.id) + '</td></tr>';
     }).join('') + '</table></div>';
 }
 
@@ -446,7 +469,7 @@ function renderGrammarTopic(d, id) {
   var idx = d.items.indexOf(g);
   var prev = d.items[idx - 1], next = d.items[idx + 1];
   EX = { items: exs, res: {}, ref: g.id, kind: 'grammar' };
-  var left = '<div class="pane-head"><button class="btn ghost sm" onclick="go(\'grammar\')">← Chủ điểm</button><span class="chip">' + esc(g.level) + ' · ' + (idx + 1) + '/' + d.items.length + '</span></div>' +
+  var left = '<div class="pane-head"><button class="btn ghost sm" onclick="go(\'grammar\')">← Chủ điểm</button><span class="chip">' + esc(g.level) + ' · ' + (idx + 1) + '/' + d.items.length + '</span>' + aeBtn('Grammar', g.id, null, 'Sửa bài') + '</div>' +
     '<h2 style="margin:10px 0 6px">' + esc(g.title) + '</h2>' + (g.summary_vi ? '<p class="muted">' + esc(g.summary_vi) + '</p>' : '') +
     '<div class="theory">' + (g.theory_html || '') + '</div>' +
     '<div class="row" style="margin-top:12px">' + askAiBtn('Giải thích thêm chủ điểm ngữ pháp „' + g.title + '“ (cấp ' + g.level + ') kèm nhiều ví dụ và lỗi hay gặp.', 'Hỏi AI về chủ điểm này') +
@@ -464,6 +487,7 @@ function renderGrammarTopic(d, id) {
 /* Kết xuất 1 câu bài tập: mcq | fill | order */
 function renderExercise(e, i) {
   var head = '<div class="ex" id="ex' + i + '"><div class="q">' + (i + 1) + '. ' + esc(e.q || (e.type === 'order' ? 'Sắp xếp thành câu đúng:' : '')) +
+    (EX && EX.kind === 'grammar' ? aeBtn('Grammar', EX.ref, { col: 'exercises_json', idx: i }) : '') +
     trBox(e.q_vi || (e.type === 'order' ? e.answer_vi : ''), true) + '</div>';
   if (e.type === 'mcq') {
     return head + (e.options || []).map(function (o, j) { return '<button class="opt" onclick="checkMcq(' + i + ',' + j + ',this)">' + esc(o) + '</button>'; }).join('') + '<div class="fbk"></div></div>';
@@ -597,6 +621,7 @@ function viewVerbs(p) {
     $('verbBody').innerHTML = split2('<div class="pane-head sticky"><input type="text" id="vbSearch" placeholder="Tìm động từ hoặc nghĩa…" oninput="filterVerbs()"></div><div id="vbList" class="vb-list"></div>',
       '<div id="vbTable"><div class="card muted">Chọn một động từ để xem bảng chia.</div></div>', 'fit-desk vb-split');
     setFit(window.innerWidth > 860);
+    S.aeHook = function () { go('verbs', { id: S.curVerb }); };
     filterVerbs();
     if (verbs.length) showVerb(p.id || verbs[0].id);
   }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
@@ -607,8 +632,8 @@ function verbRows(list, fn, curId) {
   }).join('') || '<p class="muted">Không tìm thấy.</p>';
 }
 function filterVerbs() {
-  var q = normText($('vbSearch') ? $('vbSearch').value : '');
-  $('vbList').innerHTML = verbRows(VERBS.filter(function (v) { return !q || normText(v.infinitive + ' ' + v.meaning_vi).indexOf(q) >= 0; }), 'showVerb', S.curVerb);
+  var q = foldText($('vbSearch') ? $('vbSearch').value : '');
+  $('vbList').innerHTML = verbRows(VERBS.filter(function (v) { return psMatch(foldText(v.infinitive + ' ' + v.meaning_vi + ' ' + (v.partizip2 || '') + ' ' + (v.praeteritum || '')), q); }), 'showVerb', S.curVerb);
 }
 function showVerb(id) {
   var v = VERBS.filter(function (x) { return x.id === id; })[0];
@@ -620,7 +645,7 @@ function showVerb(id) {
   var pref = v.separable_prefix || '';
   var irrP2 = v.partizip2 !== reg.p2;
   $('vbTable').innerHTML = '<div class="card"><div class="row"><h2 style="margin:0">' + esc(v.infinitive) + '</h2>' + speakBtn(v.infinitive) +
-    '<span class="chip">' + esc(v.verb_type) + '</span><span class="chip">Trợ động từ: ' + esc(v.auxiliary) + '</span>' + (pref ? '<span class="chip warn">Tách: ' + esc(pref) + '-</span>' : '') + '<span class="chip">' + esc(v.level) + '</span></div>' +
+    '<span class="chip">' + esc(v.verb_type) + '</span><span class="chip">Trợ động từ: ' + esc(v.auxiliary) + '</span>' + (pref ? '<span class="chip warn">Tách: ' + esc(pref) + '-</span>' : '') + '<span class="chip">' + esc(v.level) + '</span>' + aeBtn('Verbs', v.id, null, 'Sửa động từ') + '</div>' +
     '<p>' + esc(v.meaning_vi) + ' · Partizip II: <b>' + (irrP2 ? '<span class="irr">' + esc(v.partizip2) + '</span>' : esc(v.partizip2)) + '</b> · Imperativ: ' + esc(String(v.imperativ || '').split('|').join(' / ')) + '</p>' +
     (v.example_de ? '<p class="muted">„' + esc(v.example_de) + '“ ' + speakBtn(v.example_de) + trBox(v.example_vi, true) + '</p>' : '') +
     '<p class="small"><span class="irr">Đỏ</span> = dạng bất quy tắc · <span class="pref">vàng</span> = tiền tố tách</p></div>' +
@@ -659,8 +684,8 @@ function renderDrill(p) {
   drillNew(false);
 }
 function drillFilter() {
-  var q = normText($('drQ') ? $('drQ').value : '');
-  setHtml('drList', verbRows(drillPool().filter(function (v) { return !q || normText(v.infinitive + ' ' + v.meaning_vi).indexOf(q) >= 0; }), 'drillPickVerb', DRILL.verbId));
+  var q = foldText($('drQ') ? $('drQ').value : '');
+  setHtml('drList', verbRows(drillPool().filter(function (v) { return psMatch(foldText(v.infinitive + ' ' + v.meaning_vi), q); }), 'drillPickVerb', DRILL.verbId));
 }
 function drillPickVerb(id) {
   var v = VERBS.filter(function (x) { return x.id === id && !x.locked; })[0];
@@ -762,18 +787,22 @@ function viewSkillList(type, p) {
     var head = '<div class="row"><h1 style="margin:0">' + title + '</h1><span class="spacer"></span>' + levelPills(S.level, type === 'lesen' ? 'lesenLevel' : 'hoerenLevel') + '</div>';
     if (d.locked) { app.innerHTML = head + '<div style="margin-top:16px">' + lockedBox(S.level) + '</div>'; return; }
     var done = (S.stats && S.stats.lr_done) || {};
-    app.innerHTML = head + (d.items.length ? '<div class="grid g3" style="margin-top:16px">' + d.items.map(function (it) {
+    app.innerHTML = head + (d.items.length ? '<div style="margin-top:14px">' + pageSearch('rlList', type === 'lesen' ? 'Tìm bài đọc ' + S.level + ' (tiêu đề, chủ đề, từ trong bài, bản dịch…)' : 'Tìm bài nghe ' + S.level + ' (tiêu đề, chủ đề, lời thoại, bản dịch…)') + '</div><div class="grid g3" id="rlList">' + d.items.map(function (it) {
       var sc = done[it.id];
-      return '<div class="card click" onclick="go(\'' + type + '\',{id:' + jsq(it.id) + '})"><div class="row"><h3 style="margin:0;flex:1">' + esc(it.title) + '</h3>' +
+      var qs = parseJsonField(it.questions_json, []).map(function (q) { return [q.q, q.q_vi].join(' '); }).join(' ');
+      return '<div class="card click"' + psData(it.title, it.topic, it.transcript, it.translation_vi, qs, type === 'lesen' ? it.content_or_audio_url : '') + ' onclick="go(\'' + type + '\',{id:' + jsq(it.id) + '})"><div class="row"><h3 style="margin:0;flex:1">' + esc(it.title) + '</h3>' + aeBtn('Reading_Listening', it.id) +
         (sc !== undefined ? '<span class="chip ' + (sc >= 80 ? 'ok' : 'warn') + '">' + sc + '%</span>' : '') + '</div><p class="small muted">' + esc(it.topic || '') + ' · ' + parseJsonField(it.questions_json, []).length + ' câu hỏi</p></div>';
     }).join('') + '</div>' : '<div class="card empty">Chưa có bài cho cấp ' + esc(S.level) + '.</div>');
+    if ($('rlList')) psFilter('rlList');
   }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
 }
 function lesenLevel(lv) { setLevel(lv); viewLesen({}); }
 function hoerenLevel(lv) { setLevel(lv); viewHoeren({}); }
 
-function renderQuestions(qs, prefix) {
-  return qs.map(function (q, i) { return qHtml(q, i, prefix + i, function (j) { return 'pickQ(\'' + prefix + '\',' + i + ',' + j + ',this)'; }); }).join('');
+function renderQuestions(qs, prefix, rowId) {
+  return qs.map(function (q, i) {
+    return qHtml(q, i, prefix + i, function (j) { return 'pickQ(\'' + prefix + '\',' + i + ',' + j + ',this)'; }, rowId ? { tab: 'Reading_Listening', id: rowId, path: { col: 'questions_json', idx: i } } : null);
+  }).join('');
 }
 var QA = {};
 function pickQ(prefix, i, j, btn) {
@@ -810,11 +839,11 @@ function renderReading(d, id) {
   var qs = parseJsonField(it.questions_json, []);
   var text = it.content_or_audio_url || it.transcript || '';
   QA.rq = null; PAR = {}; S.curQs = qs;
-  var left = '<div class="pane-head"><button class="btn ghost sm" onclick="go(\'lesen\')">← Bài đọc</button><span class="chip">' + esc(it.level) + '</span><span class="small muted">' + esc(it.topic || '') + '</span></div>' +
+  var left = '<div class="pane-head"><button class="btn ghost sm" onclick="go(\'lesen\')">← Bài đọc</button><span class="chip">' + esc(it.level) + '</span><span class="small muted">' + esc(it.topic || '') + '</span>' + aeBtn('Reading_Listening', it.id, null, 'Sửa bài') + '</div>' +
     '<h2 style="margin:10px 0 6px">' + esc(it.title) + '</h2>' +
     '<div class="row small" style="margin-bottom:8px">' + parallelBtn(text, it.translation_vi, it.title) + '<button class="btn ghost sm" onclick="speak(' + jsq(text) + ',0.95)">🔊 Đọc to</button><button class="btn ghost sm" onclick="stopSpeak()">■</button><span class="muted">💡 Bấm vào từ để tra nghĩa.</span></div>' +
     '<div class="reader">' + dialogHtml(text, wrapWords) + '</div>';
-  var right = qPaneHead('rq', qs.length) + renderQuestions(qs, 'rq') +
+  var right = qPaneHead('rq', qs.length) + renderQuestions(qs, 'rq', it.id) +
     '<div class="row" style="margin:14px 0"><button class="btn lg" id="rqBtn" onclick="submitReading(' + jsq(it.id) + ')">Nộp bài</button><span id="rqScore"></span></div>';
   app.innerHTML = split2(left, right, 'fit-desk');
   setFit(window.innerWidth > 860);
@@ -835,7 +864,7 @@ function renderListening(d, id) {
   LISTEN = { item: it, lines: parseLines(it.transcript), rate: 1, playing: false, idx: -1 };
   QA.hq = null; S.curQs = qs; PAR = {};
   var url = it.content_or_audio_url;
-  var left = '<div class="pane-head"><button class="btn ghost sm" onclick="ttsStop();go(\'hoeren\')">← Bài nghe</button><span class="chip">' + esc(it.level) + '</span><span class="small muted">' + esc(it.topic || '') + '</span></div>' +
+  var left = '<div class="pane-head"><button class="btn ghost sm" onclick="ttsStop();go(\'hoeren\')">← Bài nghe</button><span class="chip">' + esc(it.level) + '</span><span class="small muted">' + esc(it.topic || '') + '</span>' + aeBtn('Reading_Listening', it.id, null, 'Sửa bài') + '</div>' +
     '<h2 style="margin:10px 0 8px">' + esc(it.title) + '</h2>' +
     '<div class="player">' + (url ? '<audio id="au" src="' + esc(url) + '" controls style="flex:1;min-width:220px"></audio>' :
       '<button class="btn" id="playBtn" onclick="ttsPlay()">▶ Nghe</button><button class="btn ghost" onclick="ttsStop()">■ Dừng</button>') +
@@ -847,7 +876,7 @@ function renderListening(d, id) {
       return '<div id="ln' + i + '" class="tline' + (l.speaker ? ' spk' + (l.voice % 6) : '') + '"><button class="speak sm" title="Nghe từ dòng này" onclick="ttsPlay(' + i + ')">▶</button> ' + (l.speaker ? '<span class="spk-n">' + esc(l.speaker) + ':</span> ' + wrapWords(l.text) : wrapWords(l.raw)) + '</div>';
     }).join('') + '</div>';
   var right = '<div class="tabs"><button class="on" id="tabQ" onclick="listenTab(\'q\')">❓ Câu hỏi</button><button id="tabD" onclick="listenTab(\'d\')">✍️ Nghe chép chính tả</button></div>' +
-    '<div id="lqBox">' + qPaneHead('hq', qs.length) + renderQuestions(qs, 'hq') + '<div class="row" style="margin:14px 0"><button class="btn lg" id="hqBtn" onclick="submitListening(' + jsq(it.id) + ')">Nộp bài</button><span id="hqScore"></span></div></div>' +
+    '<div id="lqBox">' + qPaneHead('hq', qs.length) + renderQuestions(qs, 'hq', it.id) + '<div class="row" style="margin:14px 0"><button class="btn lg" id="hqBtn" onclick="submitListening(' + jsq(it.id) + ')">Nộp bài</button><span id="hqScore"></span></div></div>' +
     '<div id="dictBox" class="hidden"></div>';
   app.innerHTML = split2(left, right, 'fit-desk');
   setFit(window.innerWidth > 860);
@@ -936,18 +965,20 @@ function viewExams(p) {
     app.innerHTML = '<div class="row"><h1 style="margin:0">📝 Phòng luyện thi</h1><span class="spacer"></span><div class="pills"><button class="' + (!lv ? 'on' : '') + '" onclick="go(\'exams\')">Tất cả</button>' +
       levels.map(function (l) { return '<button class="' + (l === lv ? 'on' : '') + '" onclick="go(\'exams\',{level:\'' + l + '\'})">' + l + '</button>'; }).join('') + '</div></div>' +
       '<p class="muted">Đề thi thử có bấm giờ theo cấu trúc Goethe, telc, ÖSD: đủ 4 kỹ năng Đọc, Nghe, Viết, Nói. Phần Viết và Nói do giám khảo AI chấm.</p>' +
-      (list.length ? '<div class="grid g2">' + list.filter(function (e) { return !lv || e.level === lv; }).map(function (e) {
-        return '<div class="card' + (e.locked ? ' locked' : '') + '"><div class="row"><span class="chip">' + esc(e.level) + '</span><span class="chip">' + esc(e.exam_style) + '</span>' + (e.is_free ? '<span class="chip ok">Miễn phí</span>' : '<span class="chip vip">VIP</span>') + '</div>' +
-          '<h3 style="margin-top:10px">' + esc(cleanTitle(e.title)) + '</h3><div class="row small" style="gap:6px">' + (e.skills || []).map(function (s) { return '<span class="chip">' + (SKILL_LABEL[s] || s) + '</span>'; }).join('') + '</div>' +
+      (list.length ? pageSearch('exList', 'Tìm đề thi (tên đề, cấp độ, kiểu đề Goethe/telc/ÖSD, kỹ năng…)') + '<div class="grid g2" id="exList">' + list.filter(function (e) { return !lv || e.level === lv; }).map(function (e) {
+        return '<div class="card' + (e.locked ? ' locked' : '') + '"' + psData(cleanTitle(e.title), e.level, e.exam_style, (e.skills || []).map(function (s) { return s + ' ' + (SKILL_LABEL[s] || ''); }).join(' '), e.is_free ? 'miễn phí free' : 'vip') + '><div class="row"><span class="chip">' + esc(e.level) + '</span><span class="chip">' + esc(e.exam_style) + '</span>' + (e.is_free ? '<span class="chip ok">Miễn phí</span>' : '<span class="chip vip">VIP</span>') + '</div>' +
+          '<h3 style="margin-top:10px">' + esc(cleanTitle(e.title)) + aeBtn('Exams', e.id) + '</h3><div class="row small" style="gap:6px">' + (e.skills || []).map(function (s) { return '<span class="chip">' + (SKILL_LABEL[s] || s) + '</span>'; }).join('') + '</div>' +
           '<p class="small muted">⏱ ' + e.duration_min + ' phút' + (e.best !== null ? ' · Điểm cao nhất: <b>' + e.best + '%</b>' : '') + '</p>' +
           (e.locked ? '<button class="btn yellow" onclick="go(\'vip\')">🔒 Mở khóa VIP</button>' : '<button class="btn" onclick="go(\'exams\',{id:' + jsq(e.id) + '})">Bắt đầu làm bài</button>') + '</div>';
       }).join('') + '</div>' : '<div class="card empty">Chưa có đề thi.</div>');
+    if ($('exList')) psFilter('exList');
   }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
 }
 function startExam(id) {
   loading();
   call('getExam', { id: id }).then(function (ex) {
     EXAM = { ex: ex, a: {}, plays: {}, end: Date.now() + ex.duration_min * 60000, done: false, cur: 0, ai: {}, q: {} };
+    S.aeHook = function () { toast('Đã lưu đề trên Google Sheet. Mở lại đề để thấy thay đổi (bài đang làm được giữ nguyên).', 'ok'); };
     PAR = {};
     var secs = ex.sections;
     app.innerHTML = '<div class="exam-wrap"><div class="exam-top"><h2 style="margin:0;flex:1;min-width:200px">' + esc(cleanTitle(ex.title)) + '</h2><span class="timer" id="exTimer"></span>' +
@@ -986,7 +1017,7 @@ function examCount(i) {
 }
 function renderExamSection(s, si) {
   var sid = s.id, left = '', right = '';
-  var head = '<div class="pane-head"><span class="chip">' + (SKILL_LABEL[s.skill] || s.skill) + '</span><b>' + esc(s.title) + '</b></div>' + (s.subtitle ? '<h3 style="margin:8px 0 4px">' + esc(s.subtitle) + '</h3>' : '') +
+  var head = '<div class="pane-head"><span class="chip">' + (SKILL_LABEL[s.skill] || s.skill) + '</span><b>' + esc(s.title) + '</b>' + aeBtn('Exams', EXAM.ex.id, { col: 'sections_json', sec: sid }, 'Sửa phần này') + '</div>' + (s.subtitle ? '<h3 style="margin:8px 0 4px">' + esc(s.subtitle) + '</h3>' : '') +
     '<p class="muted small">' + esc(s.instructions_vi || '') + '</p>';
   if (s.skill === 'lesen') {
     left = head + '<div class="reader exam-text">' + dialogHtml(s.text || '') + '</div><div id="extr_' + esc(sid) + '">' + (s.text_vi ? parallelBtn(s.text, s.text_vi, s.title) : '') + '</div>';
@@ -1008,7 +1039,7 @@ function renderExamSection(s, si) {
     right = '<div class="pane-head sticky"><h3 style="margin:0">❓ Câu hỏi</h3><span class="spacer"></span>' + trAllBtn('🇻🇳 Dịch câu hỏi') + '</div>' +
       s.questions.map(function (q, i) {
         var key = sid + '_' + q.id; EXAM.q[key] = { q: q, i: i, si: si };
-        return qHtml(q, i, 'eq_' + key, function (j) { return 'examPick(' + jsq(key) + ',' + j + ',this)'; });
+        return qHtml(q, i, 'eq_' + key, function (j) { return 'examPick(' + jsq(key) + ',' + j + ',this)'; }, { tab: 'Exams', id: EXAM.ex.id, path: { col: 'sections_json', sec: sid, qid: q.id } });
       }).join('');
   }
   var html = split2(left, right, 'exam-split');

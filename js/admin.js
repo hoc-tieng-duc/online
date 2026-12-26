@@ -7,9 +7,10 @@ function viewAdmin(p) {
   p = p || {};
   var tab = p.tab || 'dash';
   var t = function (k, label) { return '<button class="' + (tab === k ? 'on' : '') + '" onclick="go(\'admin\',{tab:\'' + k + '\'})">' + label + '</button>'; };
-  app.innerHTML = '<h1>⚙️ Quản trị</h1><div class="tabs">' + t('dash', '📊 Tổng quan & Doanh thu') + t('users', '👥 Người dùng') + t('tx', '💳 Giao dịch') +
-    t('cms', '✏️ Sửa nội dung') + t('fb', '📬 Góp ý') + t('settings', '🔧 Cài đặt') + '</div><div id="adBody"></div>';
-  ({ dash: adDash, users: adUsers, tx: adTx, cms: adCms, fb: adFeedback, settings: adSettings }[tab] || adDash)();
+  app.innerHTML = '<div class="row"><h1 style="margin:0;flex:1">⚙️ Quản trị</h1><button class="btn sm ' + (isAdminEdit() ? 'yellow' : 'ghost') + '" onclick="toggleAdminEdit()" title="Nút ✏️ cạnh từ vựng, câu hỏi, bài học trên các trang học">✏️ Nút sửa trên trang học: ' + (isAdminEdit() ? 'BẬT' : 'TẮT') + '</button></div>' +
+    '<div class="tabs" style="margin-top:12px">' + t('dash', '📊 Tổng quan & Doanh thu') + t('ledger', '📒 Sổ doanh thu') + t('pricing', '💰 Bảng giá & Thử') + t('users', '👥 Người dùng') + t('tx', '💳 Giao dịch') +
+    t('cms', '✏️ Sửa nội dung') + t('db', '🗄️ Dữ liệu') + t('fb', '📬 Góp ý') + t('settings', '🔧 Cài đặt') + '</div><div id="adBody"></div>';
+  ({ dash: adDash, ledger: adLedger, pricing: adPricing, users: adUsers, tx: adTx, cms: adCms, db: adDb, fb: adFeedback, settings: adSettings }[tab] || adDash)();
 }
 function adBody(h) { setHtml('adBody', h); }
 function adErr(e) { adBody('<div class="card">' + esc(e.message) + '</div>'); }
@@ -22,7 +23,8 @@ function adDash() {
     var t = d.totals;
     var k = function (l, v) { return '<div class="card kpi"><span class="l">' + l + '</span><span class="v">' + v + '</span></div>'; };
     adBody('<div class="grid g4">' + k('Doanh thu hôm nay', fmtVnd(t.revenue_today)) + k('Doanh thu tháng này', fmtVnd(t.revenue_month)) + k('Tổng doanh thu', fmtVnd(t.revenue_total)) +
-      k('Số đơn đã thanh toán', t.orders) + k('Tài khoản đăng ký', t.users) + k('Đang là VIP', t.vip) + k('Tỷ lệ chuyển đổi', t.conversion + '%') + k('Hoạt động hôm nay (DAU)', t.dau) + '</div>' +
+      k('Số giao dịch thật', t.orders) + k('Tài khoản đăng ký', t.users) + k('Đang là VIP', t.vip) + k('Tỷ lệ chuyển đổi', t.conversion + '%') + k('Hoạt động hôm nay (DAU)', t.dau) + '</div>' +
+      '<p class="small muted">Doanh thu lấy từ Sổ doanh thu: chỉ giao dịch thật, đã trừ hoàn tiền, không tính giao dịch thử. <a href="#" onclick="go(\'admin\',{tab:\'ledger\'});return false">Xem sổ & xuất báo cáo →</a></p>' +
       '<div class="grid g2" style="margin-top:16px"><div class="card"><h3>Doanh thu & đăng ký 30 ngày</h3><canvas id="chDaily" height="240"></canvas></div>' +
       '<div class="card"><h3>Doanh thu 12 tháng</h3><canvas id="chMonthly" height="240"></canvas></div>' +
       '<div class="card"><h3>Doanh thu theo gói VIP</h3><canvas id="chPlan" height="240"></canvas></div></div>');
@@ -74,6 +76,8 @@ function adUserDetail(id) {
       '<tr><td>Đề thi</td><td colspan="2">' + (st.exams || []).length + ' lần · gần nhất ' + ((st.exams || []).slice(-1)[0] ? st.exams.slice(-1)[0].pct + '%' : '—') + '</td></tr></table></div>' +
       '<div><h3>Thao tác</h3><div class="row"><button class="btn sm yellow" onclick="adVip(' + jsq(u.user_id) + ',30)">+30 ngày VIP</button><button class="btn sm yellow" onclick="adVip(' + jsq(u.user_id) + ',180)">+180 ngày</button><button class="btn sm yellow" onclick="adVip(' + jsq(u.user_id) + ',365)">+365 ngày</button></div>' +
       '<div class="row" style="margin-top:8px"><input type="number" id="adDays" placeholder="Số ngày" style="max-width:110px"><input type="number" id="adAmt" placeholder="Số tiền đã thu (đ)" style="max-width:170px"><button class="btn sm" onclick="adVip(' + jsq(u.user_id) + ',Number($(\'adDays\').value))">Cộng</button></div>' +
+      '<div class="row small" style="margin-top:6px"><input type="text" id="adPayNote" placeholder="Ghi chú thu tiền (VD: CK sai nội dung, mã GD…)" style="flex:1"><label style="margin:0"><input type="checkbox" id="adPayTest"> Là giao dịch thử</label></div>' +
+      '<p class="small muted">Có nhập số tiền đã thu → ghi vào Sổ doanh thu. Để trống = tặng VIP, không ghi doanh thu.</p>' +
       '<div class="row" style="margin-top:8px"><button class="btn sm ghost" onclick="if(confirm(\'Hủy VIP của người này?\'))adVip(' + jsq(u.user_id) + ',0)">Hủy VIP</button>' +
       (d.status === 'LOCKED' ? '<button class="btn sm green" onclick="adStatus(' + jsq(u.user_id) + ',\'ACTIVE\')">Mở khóa</button>' : '<button class="btn sm red" onclick="if(confirm(\'Khóa tài khoản này?\'))adStatus(' + jsq(u.user_id) + ',\'LOCKED\')">Khóa tài khoản</button>') + '</div>' +
       '<h3 style="margin-top:16px">Giao dịch</h3>' + (d.transactions.length ? '<table class="list">' + d.transactions.map(function (t) { return '<tr><td class="small">' + esc(t.order_code) + '</td><td>' + fmtVnd(t.amount_vnd) + '</td><td><span class="chip ' + (t.status === 'PAID' ? 'ok' : '') + '">' + esc(t.status) + '</span></td><td class="small">' + fmtDate(t.paid_at || t.created_at) + '</td></tr>'; }).join('') + '</table>' : '<p class="muted small">Chưa có.</p>') + '</div></div>' +
@@ -84,28 +88,41 @@ function adUserDetail(id) {
 }
 function adVip(id, days) {
   if (days !== 0 && !(days > 0)) return toast('Nhập số ngày hợp lệ', 'err');
-  call('adminSetVip', { user_id: id, days: days, amount: $('adAmt') ? Number($('adAmt').value || 0) : 0 }).then(function () { toast('Đã cập nhật VIP', 'ok'); adUserDetail(id); adLoadUsers(); }).catch(errToast);
+  call('adminSetVip', { user_id: id, days: days, amount: $('adAmt') ? Number($('adAmt').value || 0) : 0, note: $('adPayNote') ? $('adPayNote').value : '', is_test: $('adPayTest') ? $('adPayTest').checked : false }).then(function () { toast('Đã cập nhật VIP', 'ok'); adUserDetail(id); adLoadUsers(); }).catch(errToast);
 }
 function adStatus(id, status) { call('adminSetStatus', { user_id: id, status: status }).then(function () { toast('Đã cập nhật', 'ok'); adUserDetail(id); adLoadUsers(); }).catch(errToast); }
 
 /* ---------------------------- Giao dịch ---------------------------- */
 function adTx(status) {
+  S.txStatus = status || '';
   loading($('adBody'));
   call('adminTransactions', { status: status || '' }).then(function (rows) {
-    adBody('<div class="row"><div class="pills">' + [['', 'Tất cả'], ['PAID', 'Đã thanh toán'], ['PENDING', 'Chờ thanh toán'], ['UNMATCHED', 'Không khớp mã'], ['EXPIRED', 'Hết hạn']].map(function (f) {
+    adBody('<div class="row"><div class="pills">' + [['', 'Tất cả'], ['PAID', 'Đã thanh toán'], ['PENDING', 'Chờ thanh toán'], ['UNMATCHED', 'Không khớp mã'], ['REFUNDED', 'Đã hoàn tiền'], ['EXPIRED', 'Hết hạn'], ['IGNORED', '🙈 Đã ẩn']].map(function (f) {
       return '<button class="' + ((status || '') === f[0] ? 'on' : '') + '" onclick="adTx(\'' + f[0] + '\')">' + f[1] + '</button>';
-    }).join('') + '</div></div><p class="small muted">Đơn “Không khớp mã” là tiền vào tài khoản nhưng nội dung không chứa mã đơn hợp lệ — đối chiếu và cộng VIP tay ở tab Người dùng.</p>' +
+    }).join('') + '</div></div><p class="small muted">Đơn “Không khớp mã” là tiền vào tài khoản nhưng nội dung không chứa mã đơn hợp lệ — đối chiếu và cộng VIP tay ở tab Người dùng. Giao dịch của app khác dùng chung tài khoản (không có mã ' + esc((S.info && S.info.order_prefix) || 'DE') + 'VIP…) được tự bỏ qua; dòng lạ cũ có thể bấm <b>🙈 Ẩn</b>.</p>' +
       '<div class="table-scroll"><table class="list"><tr><th>Mã đơn</th><th>Email</th><th>Gói</th><th>Số tiền</th><th>Trạng thái</th><th>Tạo lúc</th><th>Thanh toán</th><th>Ghi chú</th><th></th></tr>' +
       rows.map(function (t) {
-        return '<tr><td><b>' + esc(t.order_code) + '</b><div class="small muted">' + esc(t.sepay_tx_id) + '</div></td><td class="small">' + esc(t.email) + '</td><td>' + esc(t.plan) + '</td><td>' + fmtVnd(t.amount_vnd) + '</td>' +
-          '<td><span class="chip ' + (t.status === 'PAID' ? 'ok' : t.status === 'UNMATCHED' ? 'bad' : 'warn') + '">' + esc(t.status) + '</span></td><td class="small">' + fmtDate(t.created_at, true) + '</td><td class="small">' + fmtDate(t.paid_at, true) + '</td>' +
-          '<td class="small">' + esc(t.note) + '</td><td>' + (t.status === 'PENDING' || t.status === 'EXPIRED' ? '<button class="btn sm" onclick="adMarkPaid(' + jsq(t.order_code) + ')">Xác nhận đã nhận tiền</button>' : '') + '</td></tr>';
+        var test = String(t.is_test).toUpperCase() === 'TRUE', open = t.status === 'PENDING' || t.status === 'EXPIRED';
+        var acts = '';
+        if (open && test) acts += '<button class="btn sm yellow" onclick="adSimulate(' + jsq(t.order_code) + ',this)">⚡ Giả lập đã nhận tiền</button>';
+        if (open) acts += '<button class="btn sm" onclick="adMarkPaid(' + jsq(t.order_code) + ')">Xác nhận đã nhận tiền</button>';
+        if (t.status === 'UNMATCHED') acts += '<button class="btn sm ghost" title="Ẩn khỏi danh sách (VD: giao dịch của app khác)" onclick="adHideTx(' + jsq(t.tx_id) + ',true)">🙈 Ẩn</button>';
+        if (t.status === 'IGNORED') acts += '<button class="btn sm ghost" onclick="adHideTx(' + jsq(t.tx_id) + ',false)">Hiện lại</button>';
+        if (t.status === 'PAID' && t.user_id) acts += '<button class="btn sm ghost" onclick="adRefund(' + jsq(t.order_code) + ',' + Number(t.amount_vnd || 0) + ')">↩️ Hoàn tiền</button>';
+        if (t.status === 'PAID' || t.status === 'REFUNDED') acts += '<button class="btn sm ghost" onclick="adSetTest(' + jsq(t.order_code) + ',' + (!test) + ')">' + (test ? 'Đổi thành THẬT' : '🧪 Đổi thành THỬ') + '</button>';
+        return '<tr><td><b>' + esc(t.order_code) + '</b>' + (test ? ' <span class="chip test">🧪 Thử</span>' : '') + '<div class="small muted">' + esc(t.sepay_tx_id) + (t.ledger_no ? ' · sổ ' + esc(t.ledger_no) : '') + '</div></td><td class="small">' + esc(t.email) + '</td><td>' + esc(t.plan_label || t.plan) + '</td><td>' + fmtVnd(t.amount_vnd) + '</td>' +
+          '<td><span class="chip ' + (t.status === 'PAID' ? 'ok' : t.status === 'UNMATCHED' || t.status === 'REFUNDED' ? 'bad' : 'warn') + '">' + esc(t.status) + '</span></td><td class="small">' + fmtDate(t.created_at, true) + '</td><td class="small">' + fmtDate(t.paid_at, true) + '</td>' +
+          '<td class="small">' + esc(t.note) + '</td><td><div class="row" style="gap:4px">' + acts + '</div></td></tr>';
       }).join('') + '</table></div>');
   }).catch(adErr);
 }
+function adHideTx(id, hide) {
+  if (hide && !confirm('Ẩn giao dịch này khỏi danh sách? (Không xóa, xem lại ở bộ lọc "Đã ẩn".)')) return;
+  call('adminHideTx', { tx_id: id, hide: hide }).then(function () { toast(hide ? 'Đã ẩn giao dịch' : 'Đã hiện lại giao dịch', 'ok'); adTx(S.txStatus); }).catch(errToast);
+}
 function adMarkPaid(code) {
   if (!confirm('Chỉ xác nhận khi bạn đã kiểm tra tài khoản ngân hàng và thấy tiền của đơn ' + code + '. Tiếp tục?')) return;
-  call('adminMarkPaid', { order_code: code }).then(function () { toast('Đã kích hoạt VIP cho đơn ' + code, 'ok'); adTx('PENDING'); }).catch(errToast);
+  call('adminMarkPaid', { order_code: code }).then(function (r) { toast('Đã kích hoạt VIP cho đơn ' + code + (r.ledger_no ? ' · sổ ' + r.ledger_no : ''), 'ok'); adTx(S.txStatus); }).catch(errToast);
 }
 
 /* ---------------------------- Live CMS ---------------------------- */
@@ -133,27 +150,37 @@ function cmsLoad() {
 }
 function cmsEdit(i) {
   var d = CMS.data; var r = i === null ? { level: CMS.level || 'A1' } : d.rows[i];
-  var long = ['theory_html', 'exercises_json', 'questions_json', 'rubric_json', 'role_play_json', 'sections_json', 'options_json', 'content_or_audio_url', 'transcript', 'translation_vi', 'prompt_de', 'prompt_vi', 'sample_answer', 'praesens', 'praeteritum'];
-  var hints = {
-    id: 'Để trống khi thêm mới để tự sinh mã', article: 'der / die / das (để trống nếu không phải danh từ)', praesens: '6 dạng cách nhau dấu |  (ich|du|er|wir|ihr|sie)',
-    praeteritum: '6 dạng cách nhau dấu |', imperativ: 'du|ihr|Sie', konjunktiv2: 'Để trống → dùng würde + Infinitiv', skill: 'LESEN / HOEREN hoặc SCHREIBEN / SPRECHEN',
-    content_or_audio_url: 'LESEN: dán bài đọc. HOEREN: link file mp3 (để trống → giọng đọc máy đọc transcript)', is_free: 'TRUE / FALSE', image_url: 'Link ảnh (Drive/R2…)', audio_url: 'Link mp3 (để trống → giọng đọc máy)'
-  };
-  modal('<h2>' + (i === null ? 'Thêm mới' : 'Sửa') + ' · ' + esc(CMS_TABS[CMS.tab]) + '</h2><form id="cmsForm" onsubmit="cmsSave(event)">' +
-    d.headers.map(function (h) {
+  rowEditor({ tab: CMS.tab, headers: d.headers, json_columns: d.json_columns, row: r, isNew: i === null, onSaved: function () { cmsLoad(); } });
+}
+
+/* ---------- Trình sửa 1 dòng nội dung (dùng cho tab Sửa nội dung và nút ✏️ trên trang học) ---------- */
+var RE = null;
+var CMS_LONG = ['theory_html', 'exercises_json', 'questions_json', 'rubric_json', 'role_play_json', 'sections_json', 'options_json', 'content_or_audio_url', 'transcript', 'translation_vi', 'prompt_de', 'prompt_vi', 'sample_answer', 'sample_answer_vi', 'praesens', 'praeteritum', 'summary_vi', 'example_de', 'example_vi', 'explanation_vi', 'question'];
+var CMS_HINTS = {
+  id: 'Để trống khi thêm mới để tự sinh mã', article: 'der / die / das (để trống nếu không phải danh từ)', praesens: '6 dạng cách nhau dấu |  (ich|du|er|wir|ihr|sie)',
+  praeteritum: '6 dạng cách nhau dấu |', imperativ: 'du|ihr|Sie', konjunktiv2: 'Để trống → dùng würde + Infinitiv', skill: 'LESEN / HOEREN hoặc SCHREIBEN / SPRECHEN',
+  content_or_audio_url: 'LESEN: dán bài đọc. HOEREN: link file mp3 (để trống → giọng đọc máy đọc transcript)', is_free: 'TRUE / FALSE', image_url: 'Link ảnh (Drive/R2…)', audio_url: 'Link mp3 (để trống → giọng đọc máy)',
+  answer_index: 'Số thứ tự đáp án đúng, bắt đầu từ 0', options_json: 'Mảng JSON các đáp án, VD ["A","B","C"]'
+};
+function rowEditor(o) {
+  RE = o;
+  var r = o.row;
+  modal('<h2>' + (o.isNew ? 'Thêm mới' : 'Sửa') + ' · ' + esc(CMS_TABS[o.tab] || o.tab) + (r.id ? ' <span class="chip">' + esc(r.id) + '</span>' : '') + '</h2><form id="cmsForm" onsubmit="cmsSave(event)">' +
+    o.headers.map(function (h) {
       var v = r[h] === undefined || r[h] === null ? '' : r[h];
       if (typeof v === 'object') v = JSON.stringify(v, null, 2);
-      var isJson = d.json_columns.indexOf(h) >= 0;
+      var isJson = o.json_columns.indexOf(h) >= 0;
       if (isJson && v) { try { v = JSON.stringify(JSON.parse(v), null, 2); } catch (e) { } }
-      var field = long.indexOf(h) >= 0 || isJson
-        ? '<textarea name="' + h + '" style="min-height:' + (isJson || h === 'theory_html' ? 200 : 90) + 'px;font-family:' + (isJson || h === 'theory_html' ? 'monospace' : 'inherit') + ';font-size:13px">' + esc(v) + '</textarea>' +
+      var code = isJson || h === 'theory_html';
+      var field = CMS_LONG.indexOf(h) >= 0 || isJson
+        ? '<textarea name="' + h + '" style="min-height:' + (code ? 200 : 80) + 'px;font-family:' + (code ? 'monospace' : 'inherit') + ';font-size:13px">' + esc(v) + '</textarea>' +
         (isJson ? '<button type="button" class="btn sm light" onclick="cmsFormatJson(\'' + h + '\')">Định dạng / kiểm tra JSON</button>' : '')
-        : (h === 'level' ? '<select name="level">' + LEVELS.map(function (l) { return '<option' + (String(v).toUpperCase() === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select>' : '<input type="text" name="' + h + '" value="' + esc(v) + '"' + (h === 'id' && i !== null ? ' readonly style="background:#f1f5f9"' : '') + '>');
-      return '<label>' + h + (hints[h] ? ' <span class="muted" style="font-weight:400">— ' + esc(hints[h]) + '</span>' : '') + '</label>' + field;
+        : (h === 'level' ? '<select name="level">' + LEVELS.map(function (l) { return '<option' + (String(v).toUpperCase() === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select>' : '<input type="text" name="' + h + '" value="' + esc(v) + '"' + (h === 'id' && !o.isNew ? ' readonly style="background:#f1f5f9"' : '') + '>');
+      return '<label>' + h + (CMS_HINTS[h] ? ' <span class="muted" style="font-weight:400">— ' + esc(CMS_HINTS[h]) + '</span>' : '') + '</label>' + field;
     }).join('') +
-    (CMS.tab === 'Grammar' ? '<details style="margin-top:10px"><summary class="small">Xem trước lý thuyết</summary><div class="theory" id="cmsPreview"></div></details>' : '') +
-    '<div class="row" style="margin-top:16px"><button class="btn" id="cmsSaveBtn">💾 Lưu</button>' + (i !== null ? '<button type="button" class="btn red" onclick="cmsDelete(' + jsq(r.id) + ')">Xóa</button>' : '') + '<button type="button" class="btn ghost" onclick="closeModal()">Hủy</button></div></form>', true);
-  if (CMS.tab === 'Grammar') {
+    (o.tab === 'Grammar' ? '<details style="margin-top:10px"><summary class="small">Xem trước lý thuyết</summary><div class="theory" id="cmsPreview"></div></details>' : '') +
+    '<div class="row" style="margin-top:16px"><button class="btn" id="cmsSaveBtn">💾 Lưu</button>' + (!o.isNew ? '<button type="button" class="btn red" onclick="cmsDelete(' + jsq(r.id) + ')">Xóa</button>' : '') + '<button type="button" class="btn ghost" onclick="closeModal()">Hủy</button></div></form>', true);
+  if (o.tab === 'Grammar') {
     var ta = document.querySelector('#cmsForm [name=theory_html]');
     var upd = function () { $('cmsPreview').innerHTML = ta.value; };
     ta.addEventListener('input', upd); upd();
@@ -163,18 +190,200 @@ function cmsFormatJson(h) {
   var ta = document.querySelector('#cmsForm [name=' + h + ']');
   try { ta.value = JSON.stringify(JSON.parse(ta.value), null, 2); toast('JSON hợp lệ ✓', 'ok'); } catch (e) { toast('JSON lỗi: ' + e.message, 'err'); }
 }
+function contentChanged() { S.cache = {}; VERBS = null; S.courseMap = null; }
 function cmsSave(ev) {
   ev.preventDefault();
   var row = {};
-  CMS.data.headers.forEach(function (h) { var el = document.querySelector('#cmsForm [name=' + h + ']'); if (el) row[h] = el.value; });
-  CMS.data.json_columns.forEach(function (c) { if (row[c]) { try { row[c] = JSON.stringify(JSON.parse(row[c])); } catch (e) { } } });
+  RE.headers.forEach(function (h) { var el = document.querySelector('#cmsForm [name=' + h + ']'); if (el) row[h] = el.value; });
+  RE.json_columns.forEach(function (c) { if (row[c]) { try { row[c] = JSON.stringify(JSON.parse(row[c])); } catch (e) { } } });
   var b = $('cmsSaveBtn'); busy(b, true);
-  call('cmsSave', { tab: CMS.tab, row: row }).then(function () { closeModal(); toast('Đã lưu & làm mới cache', 'ok'); S.cache = {}; VERBS = null; cmsLoad(); })
+  var o = RE;
+  call('cmsSave', { tab: o.tab, row: row }).then(function (saved) { closeModal(); toast('Đã lưu vào Google Sheets', 'ok'); contentChanged(); if (o.onSaved) o.onSaved(saved); })
     .catch(function (e) { busy(b, false); errToast(e); });
 }
 function cmsDelete(id) {
   if (!confirm('Xóa vĩnh viễn dòng ' + id + '?')) return;
-  call('cmsDelete', { tab: CMS.tab, id: id }).then(function () { closeModal(); toast('Đã xóa', 'ok'); S.cache = {}; VERBS = null; cmsLoad(); }).catch(errToast);
+  var o = RE;
+  call('cmsDelete', { tab: o.tab, id: id }).then(function () { closeModal(); toast('Đã xóa', 'ok'); contentChanged(); if (o.onSaved) o.onSaved(null); }).catch(errToast);
+}
+
+/* =====================================================================
+ * ✏️ SỬA TRỰC TIẾP TRÊN TRANG HỌC (chỉ tài khoản ADMIN)
+ * aeBtn(tab, id, path): nút bút chì cạnh từ vựng / câu hỏi / bài học.
+ * path: null = cả dòng; {col, idx} = 1 câu trong mảng JSON (bài tập, câu hỏi);
+ *       {col:'sections_json', sec, qid} = 1 câu trong đề thi; {col:'sections_json', sec} = 1 phần đề thi.
+ * ===================================================================== */
+function isAdminEdit() { return !!(S.user && S.user.role === 'ADMIN' && store('dm_ae_off') !== '1'); }
+function aeBtn(tab, id, path, label) {
+  if (!isAdminEdit() || !id) return '';
+  return '<button type="button" class="ae-btn" title="Sửa (Admin)" onclick="event.stopPropagation();event.preventDefault();aeOpen(' + jsq(tab) + ',' + jsq(id) + ',' + jsq(path ? JSON.stringify(path) : '') + ')">✏️' + (label ? ' ' + esc(label) : '') + '</button>';
+}
+function toggleAdminEdit() { store('dm_ae_off', store('dm_ae_off') === '1' ? null : '1'); toast(isAdminEdit() ? 'Đã bật nút ✏️ sửa trên trang học' : 'Đã ẩn nút ✏️ (xem như học viên)', 'ok'); go(S.route, S.params); }
+/* Sau khi lưu: trang đang học tự cập nhật (S.aeHook do trang đặt, nếu không thì vẽ lại trang) */
+function aeRefresh(saved) {
+  if (S.aeHook) { try { if (S.aeHook(saved) !== false) return; } catch (e) { console.error(e); } }
+  // vẽ lại trang và giữ vị trí cuộn của các khung
+  var keep = Array.prototype.map.call(document.querySelectorAll('.pane'), function (el) { return el.scrollTop; }), wy = window.scrollY;
+  go(S.route, S.params);
+  [400, 900, 1600].forEach(function (ms) {
+    setTimeout(function () { var ps = document.querySelectorAll('.pane'); keep.forEach(function (t, i) { if (ps[i] && !ps[i].scrollTop) ps[i].scrollTop = t; }); if (!window.scrollY && wy) window.scrollTo(0, wy); }, ms);
+  });
+}
+/* Thay 1 phần tử (theo id) trong danh sách đang hiển thị bằng bản vừa lưu; saved = null → xóa */
+function aePatchList(list, saved) {
+  if (!list || !saved) return;
+  for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === saved.id) { var o = {}; for (var k in saved) o[k] = saved[k]; list[i] = o; }
+}
+function aeOpen(tab, id, pathStr) {
+  var path = pathStr ? JSON.parse(pathStr) : null;
+  modal('<div class="center-load"><div class="spinner"></div></div>', true);
+  call('cmsGet', { tab: tab, id: id }).then(function (d) {
+    if (!path) return rowEditor({ tab: tab, headers: d.headers, json_columns: d.json_columns, row: d.row, isNew: false, onSaved: aeRefresh });
+    aeItemEditor(tab, d, path);
+  }).catch(function (e) { closeModal(); errToast(e); });
+}
+/* Lấy mảng chứa câu cần sửa trong dòng d.row theo path */
+function aeLocate(d, path) {
+  var root = parseJsonField(d.row[path.col], null);
+  if (root === null) throw new Error('Cột ' + path.col + ' trống hoặc không phải JSON hợp lệ.');
+  if (path.col === 'sections_json') {
+    var secs = Array.isArray(root) ? root : (root.sections || []);
+    var sec = secs.filter(function (s) { return String(s.id) === String(path.sec); })[0];
+    if (!sec) throw new Error('Không tìm thấy phần ' + path.sec + ' trong đề.');
+    if (path.qid === undefined) return { root: root, holder: secs, index: secs.indexOf(sec), item: sec, section: true };
+    var qs = sec.questions || (sec.questions = []);
+    var qi = -1; qs.forEach(function (q, i) { if (String(q.id) === String(path.qid)) qi = i; });
+    if (path.add) qi = Math.min(Number(path.after === undefined ? qs.length - 1 : path.after), qs.length - 1);
+    if (qi < 0) throw new Error('Không tìm thấy câu ' + path.qid + '.');
+    return { root: root, holder: qs, index: qi, item: qs[qi] || {} };
+  }
+  if (!Array.isArray(root)) throw new Error('Cột ' + path.col + ' không phải danh sách.');
+  var idx = Number(path.idx);
+  if (!root[idx] && !path.add) throw new Error('Không tìm thấy câu số ' + (idx + 1) + ' (nội dung có thể vừa thay đổi, hãy tải lại trang).');
+  return { root: root, holder: root, index: idx, item: root[idx] || {} };
+}
+var AE_ORDER = ['id', 'type', 'q', 'q_vi', 'options', 'options_vi', 'answer', 'words', 'answer_vi', 'explain'];
+var AE_LABEL = {
+  q: 'Câu hỏi (tiếng Đức)', q_vi: 'Bản dịch câu hỏi', options: 'Các đáp án — mỗi dòng 1 đáp án', options_vi: 'Bản dịch các đáp án — mỗi dòng 1 dòng',
+  answer: 'Đáp án đúng', words: 'Các từ để sắp xếp — mỗi dòng 1 từ', answer_vi: 'Bản dịch câu đúng', explain: 'Giải thích (hiện sau khi trả lời)',
+  title: 'Tiêu đề', subtitle: 'Tiêu đề phụ', instructions_vi: 'Hướng dẫn (tiếng Việt)', text: 'Bài đọc', text_vi: 'Bản dịch bài đọc', transcript: 'Transcript bài nghe',
+  transcript_vi: 'Bản dịch transcript', prompt_de: 'Đề bài (tiếng Đức)', prompt_vi: 'Đề bài (tiếng Việt)', sample_answer: 'Bài mẫu', sample_answer_vi: 'Bản dịch bài mẫu',
+  min_words: 'Số từ tối thiểu', audio_url: 'Link file nghe (mp3)', focus: 'Trọng tâm chấm', skill: 'Kỹ năng (lesen/hoeren/schreiben/sprechen)'
+};
+var AE = null;
+function aeItemEditor(tab, d, path) {
+  var loc = aeLocate(d, path);
+  var item = path.add ? aeBlankLike(loc.item) : loc.item;
+  AE = { tab: tab, d: d, path: path, keys: [], kinds: {}, isNew: !!path.add };
+  var keys = AE_ORDER.filter(function (k) { return k in item; }).concat(Object.keys(item).filter(function (k) { return AE_ORDER.indexOf(k) < 0 && !(loc.section && k === 'questions'); }));
+  AE.keys = keys;
+  var hasOpts = Array.isArray(item.options) && typeof item.answer === 'number';
+  var fields = keys.map(function (k) {
+    var v = item[k], lab = '<label>' + esc(AE_LABEL[k] || k) + ' <span class="muted" style="font-weight:400">(' + esc(k) + ')</span></label>';
+    if (k === 'answer' && hasOpts) {
+      AE.kinds[k] = 'index';
+      return lab + '<select name="ae_answer" id="aeAnswer">' + item.options.map(function (o, j) { return '<option value="' + j + '"' + (j === Number(v) ? ' selected' : '') + '>' + String.fromCharCode(65 + j) + '. ' + esc(o) + '</option>'; }).join('') + '</select>' +
+        '<div class="small muted">Danh sách đáp án đúng cập nhật theo ô “Các đáp án” ở trên.</div>';
+    }
+    if (k === 'type') { AE.kinds[k] = 'str'; return lab + '<input type="text" name="ae_type" value="' + esc(v) + '" readonly style="background:#f1f5f9">'; }
+    if (k === 'id' && !AE.isNew) { AE.kinds[k] = 'str'; return lab + '<input type="text" name="ae_id" value="' + esc(v) + '" readonly style="background:#f1f5f9">'; }
+    if (Array.isArray(v) && v.every(function (x) { return typeof x !== 'object' || x === null; })) {
+      AE.kinds[k] = 'lines';
+      return lab + '<textarea name="ae_' + k + '" style="min-height:' + Math.min(200, 40 + v.length * 22) + 'px"' + (k === 'options' && hasOpts ? ' oninput="aeSyncAnswer()"' : '') + '>' + esc(v.join('\n')) + '</textarea>';
+    }
+    if (v !== null && typeof v === 'object') { AE.kinds[k] = 'json'; return lab + '<textarea name="ae_' + k + '" style="min-height:120px;font-family:monospace;font-size:13px">' + esc(JSON.stringify(v, null, 2)) + '</textarea>'; }
+    if (typeof v === 'number') { AE.kinds[k] = 'num'; return lab + '<input type="number" name="ae_' + k + '" value="' + esc(v) + '">'; }
+    if (typeof v === 'boolean') { AE.kinds[k] = 'bool'; return lab + '<select name="ae_' + k + '"><option value="true"' + (v ? ' selected' : '') + '>true</option><option value="false"' + (!v ? ' selected' : '') + '>false</option></select>'; }
+    AE.kinds[k] = 'str';
+    var s = String(v == null ? '' : v);
+    return lab + (s.length > 70 || /\n/.test(s) || ['text', 'transcript', 'text_vi', 'transcript_vi', 'prompt_de', 'prompt_vi', 'sample_answer', 'sample_answer_vi', 'explain'].indexOf(k) >= 0
+      ? '<textarea name="ae_' + k + '" style="min-height:' + (s.length > 400 ? 220 : 80) + 'px">' + esc(s) + '</textarea>' : '<input type="text" name="ae_' + k + '" value="' + esc(s) + '">');
+  }).join('');
+  var where = loc.section ? 'Phần ' + esc(path.sec) + ' của đề' : (AE.isNew ? 'Câu mới (sau câu ' + (loc.index + 1) + ')' : 'Câu ' + (loc.index + 1) + ' / ' + loc.holder.length);
+  modal('<h2>✏️ ' + where + ' <span class="chip">' + esc(d.row.id) + '</span></h2><p class="small muted">' + esc(CMS_TABS[tab] || tab) + ' · ' + esc(d.row.title || d.row.word || '') + ' · lưu thẳng vào Google Sheets.</p>' +
+    '<form id="aeForm" onsubmit="aeSave(event)">' + fields +
+    '<div class="row" style="margin-top:16px"><button class="btn" id="aeSaveBtn">💾 Lưu</button>' +
+    (!AE.isNew && !loc.section ? '<button type="button" class="btn light" onclick="aeAddAfter()">➕ Thêm câu mới sau câu này</button><button type="button" class="btn red" onclick="aeDeleteItem()">🗑 Xóa câu này</button>' : '') +
+    '<button type="button" class="btn ghost" onclick="rowEditor({tab:AE.tab,headers:AE.d.headers,json_columns:AE.d.json_columns,row:AE.d.row,isNew:false,onSaved:aeRefresh})">Sửa cả dòng (nâng cao)</button>' +
+    '<button type="button" class="btn ghost" onclick="closeModal()">Hủy</button></div></form>', true);
+}
+function aeBlankLike(it) {
+  var o = {};
+  Object.keys(it).forEach(function (k) {
+    var v = it[k];
+    if (k === 'type') o[k] = v;
+    else if (k === 'id') o[k] = '';
+    else if (Array.isArray(v)) o[k] = k === 'options' || k === 'options_vi' ? v.map(function () { return ''; }) : [];
+    else if (typeof v === 'number') o[k] = 0;
+    else if (typeof v === 'boolean') o[k] = v;
+    else if (v && typeof v === 'object') o[k] = {};
+    else o[k] = '';
+  });
+  return o;
+}
+function aeSyncAnswer() {
+  var sel = $('aeAnswer'), ta = document.querySelector('#aeForm [name=ae_options]'); if (!sel || !ta) return;
+  var cur = Number(sel.value), opts = ta.value.split('\n');
+  sel.innerHTML = opts.map(function (o, j) { return '<option value="' + j + '"' + (j === cur ? ' selected' : '') + '>' + String.fromCharCode(65 + j) + '. ' + esc(o) + '</option>'; }).join('');
+}
+function aeReadForm() {
+  var o = {};
+  AE.keys.forEach(function (k) {
+    var el = document.querySelector('#aeForm [name=ae_' + k + ']'); if (!el) return;
+    var v = el.value, kind = AE.kinds[k];
+    if (kind === 'index') o[k] = Number(v);
+    else if (kind === 'lines') o[k] = v.split('\n').map(function (x) { return x.trim(); }).filter(function (x, i, a) { return x !== '' || (k === 'options_vi'); });
+    else if (kind === 'json') { try { o[k] = JSON.parse(v); } catch (e) { throw new Error('Ô ' + k + ': JSON không hợp lệ (' + e.message + ')'); } }
+    else if (kind === 'num') o[k] = v === '' ? 0 : Number(v);
+    else if (kind === 'bool') o[k] = v === 'true';
+    else o[k] = v;
+  });
+  if (Array.isArray(o.options)) {
+    if (o.options.length < 2) throw new Error('Cần ít nhất 2 đáp án.');
+    if (typeof o.answer === 'number' && (o.answer < 0 || o.answer >= o.options.length)) throw new Error('Đáp án đúng nằm ngoài danh sách đáp án.');
+    if (Array.isArray(o.options_vi)) { while (o.options_vi.length && o.options_vi[o.options_vi.length - 1] === '') o.options_vi.pop(); }
+  }
+  if (o.type === 'fill' && Array.isArray(o.answer) && !o.answer.length) throw new Error('Cần ít nhất 1 đáp án đúng.');
+  return o;
+}
+function aeWrite(mutate, msg) {
+  var d = AE.d, path = AE.path;
+  var loc = aeLocate(d, path);
+  mutate(loc);
+  var row = {}; for (var k in d.row) row[k] = d.row[k];
+  row[path.col] = JSON.stringify(loc.root);
+  var b = $('aeSaveBtn'); if (b) busy(b, true);
+  return call('cmsSave', { tab: AE.tab, row: row }).then(function (saved) { closeModal(); toast(msg || 'Đã lưu vào Google Sheets', 'ok'); contentChanged(); aeRefresh(saved); })
+    .catch(function (e) { if (b) busy(b, false); errToast(e); });
+}
+function aeSave(ev) {
+  ev.preventDefault();
+  var it;
+  try { it = aeReadForm(); } catch (e) { return toast(e.message, 'err'); }
+  aeWrite(function (loc) {
+    if (AE.isNew) {
+      if (AE.path.col === 'sections_json') {
+        var max = 0; loc.holder.forEach(function (q) { var n = Number(String(q.id).replace(/\D/g, '')); if (n > max) max = n; });
+        if (!it.id) it.id = 'q' + (max + 1);
+      }
+      loc.holder.splice(loc.index + 1, 0, it);
+    } else {
+      var orig = loc.holder[loc.index];
+      if (loc.section) it.questions = orig.questions;
+      Object.keys(orig).forEach(function (k) { if (!(k in it) && !(loc.section && k === 'questions')) it[k] = orig[k]; });
+      loc.holder[loc.index] = it;
+    }
+  }, AE.isNew ? 'Đã thêm câu mới' : 'Đã lưu câu');
+}
+function aeAddAfter() {
+  var p = {}; for (var k in AE.path) p[k] = AE.path[k];
+  var loc = aeLocate(AE.d, AE.path);
+  p.add = true; p.after = loc.index; if (p.idx !== undefined) p.idx = loc.index;
+  aeItemEditor(AE.tab, AE.d, p);
+}
+function aeDeleteItem() {
+  if (!confirm('Xóa câu này khỏi bài? Không hoàn tác được (trừ khi sửa lại tay).')) return;
+  aeWrite(function (loc) { loc.holder.splice(loc.index, 1); }, 'Đã xóa câu');
 }
 
 /* ---------------------------- Góp ý ---------------------------- */
@@ -189,10 +398,16 @@ function adFeedback(status) {
       return '<div class="card" style="margin-bottom:10px"><div class="row"><span class="chip ' + (f.type === 'BUG' ? 'bad' : '') + '">' + (f.type === 'BUG' ? '🐞 Lỗi' : '💡 Góp ý') + '</span><b>' + esc(f.user_email) + '</b>' +
         '<span class="small muted">' + fmtDate(f.created_at, true) + ' · trang: ' + esc(f.page_context) + (f.content_id ? ' · mã bài: ' + esc(f.content_id) : '') + '</span><span class="spacer"></span>' +
         '<select style="width:auto" onchange="adFbUpdate(' + i + ',this.value)">' + Object.keys(FB_ST).map(function (k) { return '<option value="' + k + '"' + (f.status === k ? ' selected' : '') + '>' + FB_ST[k] + '</option>'; }).join('') + '</select></div>' +
-        '<p style="white-space:pre-wrap">' + esc(f.message) + '</p><div class="row"><input type="text" id="fbNote' + i + '" placeholder="Ghi chú nội bộ" value="' + esc(f.admin_note) + '" style="flex:1"><button class="btn sm light" onclick="adFbUpdate(' + i + ')">Lưu ghi chú</button>' +
+        '<p style="white-space:pre-wrap">' + esc(f.message) + '</p>' + (f.image_id ? '<div id="fbImg' + i + '" style="margin-bottom:10px"><button class="btn sm light" onclick="adFbImage(' + i + ',this)">🖼️ Xem ảnh đính kèm</button></div>' : '') + '<div class="row"><input type="text" id="fbNote' + i + '" placeholder="Ghi chú nội bộ" value="' + esc(f.admin_note) + '" style="flex:1"><button class="btn sm light" onclick="adFbUpdate(' + i + ')">Lưu ghi chú</button>' +
         (f.user_email && f.user_email.indexOf('@') > 0 ? '<a class="btn sm ghost" target="_blank" href="mailto:' + esc(f.user_email) + '?subject=' + encodeURIComponent('Phản hồi góp ý của bạn') + '">✉️ Trả lời</a>' : '') + '</div></div>';
     }).join('') : '<div class="card empty">Không có góp ý nào.</div>') + '</div>');
   }).catch(adErr);
+}
+function adFbImage(i, btn) {
+  busy(btn, true);
+  call('feedbackImage', { fb_id: S.fbRows[i].fb_id }).then(function (r) {
+    setHtml('fbImg' + i, '<a href="' + esc(r.drive_url) + '" target="_blank" title="Mở trong Google Drive"><img class="fb-img-admin" src="' + r.data_url + '" alt="Ảnh góp ý"></a><div class="small muted">Bấm vào ảnh để mở bản gốc trong Google Drive (thư mục DeutschMeister_GopY_Anh).</div>');
+  }).catch(function (e) { busy(btn, false); errToast(e); });
 }
 function adFbUpdate(i, status) {
   var f = S.fbRows[i];
@@ -216,6 +431,7 @@ function adSettings() {
       '<div class="card" style="margin-top:16px"><h3>⚙️ Cấu hình hệ thống</h3><p class="small muted">Ô có 🔒 là thông tin bí mật: được lưu trong Script Properties, không hiện ra. Để trống = giữ nguyên giá trị cũ.</p><form onsubmit="adSaveConfig(event)">' +
       rows.map(function (r) {
         var isLong = r.key === 'vip_prices_json';
+        if (r.key === 'vip_prices_json') r.note = '(Dự phòng) Giá bây giờ sửa ở tab 💰 Bảng giá / tab Bang_Gia trên Google Sheet. Ô này chỉ dùng khi tab Bang_Gia trống.';
         return '<label>' + (r.is_secret ? '🔒 ' : '') + esc(r.key) + ' <span class="muted" style="font-weight:400">— ' + esc(r.note || '') + '</span></label>' +
           (isLong ? '<textarea name="' + esc(r.key) + '" style="font-family:monospace;font-size:13px;min-height:110px">' + esc(prettyJson(r.value)) + '</textarea>'
             : '<input type="' + (r.is_secret ? 'password' : 'text') + '" name="' + esc(r.key) + '" value="' + esc(r.value) + '" placeholder="' + (r.is_secret ? (r.has_value ? '(đã lưu — để trống để giữ nguyên)' : '(chưa có)') : '') + '" autocomplete="off">');
@@ -250,6 +466,226 @@ function adChangePw(b) {
     .then(function () { busy(b, false); $('admOld').value = ''; $('admNew').value = ''; toast('Đã đổi mật khẩu Admin', 'ok'); })
     .catch(function (e) { busy(b, false); errToast(e); });
 }
+/* =====================================================================
+ * 💰 BẢNG GIÁ & THANH TOÁN THỬ
+ * ===================================================================== */
+function adPricing() {
+  loading($('adBody'));
+  call('adminPricing').then(function (d) {
+    S.adPlans = d.plans;
+    adBody('<div class="card"><div class="row"><h3 style="margin:0;flex:1">💰 Bảng giá VIP</h3>' +
+      (d.sheet_url ? '<a class="btn sm light" target="_blank" href="' + esc(d.sheet_url) + '">📄 Mở tab Bang_Gia trên Google Sheet</a>' : '') +
+      '<button class="btn sm" onclick="go(\'admin\',{tab:\'db\',table:\'Bang_Gia\'})">✏️ Sửa / thêm gói ngay tại đây</button></div>' +
+      (d.source === 'config' ? '<div class="banner small">Tab Bang_Gia đang trống nên web dùng giá cũ trong cấu hình vip_prices_json. Hãy thêm gói vào tab Bang_Gia.</div>' : '') +
+      '<p class="small muted">Sửa giá trực tiếp trong tab <b>Bang_Gia</b> (file DB_System_Users): <b>gia_vnd</b> = giá (đồng), <b>so_ngay</b> = số ngày VIP, <b>dang_ban</b> = TRUE/FALSE (ẩn/hiện gói), <b>goi_thu</b> = TRUE nếu là gói thử (chỉ Admin và email thử thấy, không tính doanh thu), <b>noi_bat</b> = TRUE để làm nổi bật, <b>thu_tu</b> = thứ tự hiển thị. Lưu trên Sheet là web dùng giá mới ngay (đơn đã tạo giữ giá cũ).</p>' +
+      '<div class="table-scroll"><table class="list"><tr><th>Mã gói</th><th>Tên gói</th><th>Số ngày</th><th>Giá</th><th>Trạng thái</th><th></th></tr>' +
+      d.plans.map(function (p, i) {
+        return '<tr><td><b>' + esc(p.key) + '</b></td><td>' + esc(p.label) + (p.featured ? ' ⭐' : '') + '<div class="small muted">' + esc(p.note || '') + '</div></td><td>' + p.days + '</td><td><b>' + fmtVnd(p.price) + '</b></td>' +
+          '<td>' + (p.active ? '<span class="chip ok">Đang bán</span>' : '<span class="chip">Ngừng bán</span>') + (p.is_test ? ' <span class="chip test">🧪 Gói thử</span>' : '') + '</td>' +
+          '<td><button class="btn sm yellow" onclick="adTestOrderOpen(' + i + ')">🧪 Thanh toán thử</button></td></tr>';
+      }).join('') + '</table></div></div>' +
+      '<div class="card" style="margin-top:16px"><h3>🧪 Thanh toán thử hoạt động thế nào?</h3><ul class="small">' +
+      '<li>Mọi đơn do <b>tài khoản Admin</b> hoặc email trong cài đặt <b>test_emails</b> tạo ra đều là <b>đơn THỬ</b>: vẫn mở VIP như thật nhưng ghi loại <b>THU</b> trong sổ và <b>không cộng vào doanh thu</b>.</li>' +
+      '<li><b>Giả lập đã nhận tiền</b>: không cần chuyển khoản, bấm nút là đơn thử chuyển sang Đã thanh toán, để kiểm tra luồng mở VIP.</li>' +
+      '<li><b>Chuyển khoản thật số tiền nhỏ</b> (VD 2.000đ) bằng gói thử: kiểm tra trọn vẹn SePay → webhook → mở VIP. Tiền đó vẫn ghi loại THU.</li>' +
+      '<li>Email thử hiện tại: ' + (d.test_emails.length ? d.test_emails.map(esc).join(', ') : '<i>chưa có</i>') + ' — đổi ở tab <a href="#" onclick="go(\'admin\',{tab:\'settings\'});return false">Cài đặt</a> → test_emails.</li></ul></div>');
+  }).catch(adErr);
+}
+function adTestOrderOpen(i) {
+  var p = S.adPlans[i];
+  modal('<h2>🧪 Thanh toán thử · ' + esc(p.label) + '</h2><p class="small muted">Đơn này ghi cho tài khoản của bạn, là đơn THỬ (không tính doanh thu). Giá gói: ' + fmtVnd(p.price) + '.</p>' +
+    '<label>Số tiền trên mã QR (đồng)</label><input type="number" id="toAmt" value="' + p.price + '" min="1000"><div class="small muted">Muốn chuyển khoản thật để thử SePay thì nhập số nhỏ, VD 2000.</div>' +
+    '<div class="row" style="margin-top:12px"><button class="btn" id="toBtn" onclick="adTestOrderCreate(' + jsq(p.key) + ',this)">Tạo đơn thử</button><button class="btn ghost" onclick="closeModal()">Đóng</button></div><div id="toBox"></div>', true);
+}
+function adTestOrderCreate(plan, b) {
+  busy(b, true);
+  call('adminTestOrder', { plan: plan, amount: Number($('toAmt').value) }).then(function (o) {
+    busy(b, false);
+    setHtml('toBox', '<div class="card" style="margin-top:12px"><div class="qr-box"><img src="' + esc(o.qr_url) + '" alt="QR"><div><p>Mã đơn: <b>' + esc(o.order_code) + '</b> <span class="chip test">🧪 THỬ</span></p>' +
+      '<p>Số tiền: <b>' + fmtVnd(o.amount) + '</b></p><p>Nội dung CK: <b class="copy" onclick="copyText(' + jsq(o.transfer_content) + ')">' + esc(o.transfer_content) + '</b> 📋</p>' +
+      '<p id="toStatus" class="small">⏳ Đang chờ thanh toán…</p><button class="btn yellow" onclick="adSimulate(' + jsq(o.order_code) + ',this)">⚡ Giả lập đã nhận tiền</button></div></div></div>');
+    var end = Date.now() + 30 * 60000;
+    var t = addTimer(setInterval(function () {
+      if (!$('toStatus') || Date.now() > end) return clearInterval(t);
+      call('checkOrder', { order_code: o.order_code }).then(function (r) { if (r.status === 'PAID') { clearInterval(t); setHtml('toStatus', '✅ Đã thanh toán — đơn thử đã mở VIP, sổ ghi loại THU.'); } }).catch(function () { });
+    }, 5000));
+  }).catch(function (e) { busy(b, false); errToast(e); });
+}
+function adSimulate(code, b) {
+  if (!confirm('Giả lập đơn THỬ ' + code + ' đã nhận tiền? (Không cộng doanh thu)')) return;
+  busy(b, true);
+  call('adminSimulatePay', { order_code: code }).then(function (r) {
+    busy(b, false); toast('Đã giả lập thanh toán · sổ ' + r.ledger_no, 'ok');
+    if ($('toStatus')) setHtml('toStatus', '✅ Đã thanh toán (giả lập) · số chứng từ ' + esc(r.ledger_no));
+    else if (S.route === 'admin' && S.params.tab === 'tx') adTx(S.txStatus);
+  }).catch(function (e) { busy(b, false); errToast(e); });
+}
+
+/* =====================================================================
+ * 📒 SỔ DOANH THU
+ * ===================================================================== */
+function ymd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function ledgerRange(k) {
+  var n = new Date(), y = n.getFullYear(), m = n.getMonth(), q = Math.floor(m / 3);
+  var r = {
+    month: [new Date(y, m, 1), new Date(y, m + 1, 0)], lastmonth: [new Date(y, m - 1, 1), new Date(y, m, 0)],
+    quarter: [new Date(y, q * 3, 1), new Date(y, q * 3 + 3, 0)], lastquarter: [new Date(y, q * 3 - 3, 1), new Date(y, q * 3, 0)],
+    year: [new Date(y, 0, 1), new Date(y, 11, 31)], lastyear: [new Date(y - 1, 0, 1), new Date(y - 1, 11, 31)]
+  }[k];
+  return r ? [ymd(r[0]), ymd(r[1])] : null;
+}
+var LG = { per: 'month', from: '', to: '', test: false, data: null };
+function adLedger() {
+  if (!LG.from) { var r0 = ledgerRange(LG.per); LG.from = r0[0]; LG.to = r0[1]; }
+  var opts = [['month', 'Tháng này'], ['lastmonth', 'Tháng trước'], ['quarter', 'Quý này'], ['lastquarter', 'Quý trước'], ['year', 'Năm nay'], ['lastyear', 'Năm trước'], ['custom', 'Tùy chọn']];
+  adBody('<div class="card"><div class="row"><select id="lgPer" style="width:auto" onchange="lgPer(this.value)">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (LG.per === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+    '<label style="margin:0">Từ</label><input type="date" id="lgFrom" value="' + LG.from + '" style="width:auto" onchange="LG.per=\'custom\';$(\'lgPer\').value=\'custom\'">' +
+    '<label style="margin:0">đến</label><input type="date" id="lgTo" value="' + LG.to + '" style="width:auto" onchange="LG.per=\'custom\';$(\'lgPer\').value=\'custom\'">' +
+    '<label style="margin:0"><input type="checkbox" id="lgTest"' + (LG.test ? ' checked' : '') + '> Hiện cả giao dịch thử</label><button class="btn sm" onclick="lgLoad()">Xem</button><span class="spacer"></span>' +
+    '<button class="btn sm yellow" onclick="lgCsv()">⬇️ Xuất CSV (Excel)</button><span id="lgSheet"></span></div>' +
+    '<p class="small muted">Số liệu lấy từ tab <b>So_Doanh_Thu</b>: mỗi lần nhận tiền hoặc hoàn tiền là 1 dòng có số chứng từ, ngày giờ (giờ Việt Nam), mã đơn, mã giao dịch SePay, mã tham chiếu ngân hàng. Doanh thu chỉ cộng dòng loại <b>THAT</b>; dòng <b>THU</b> (thử) không tính. ' +
+    'Đây là số liệu tổng hợp để bạn đối chiếu; cách kê khai và nộp thuế bạn nên hỏi kế toán hoặc cơ quan thuế.</p></div><div id="lgBody" style="margin-top:14px"></div>');
+  lgLoad();
+}
+function lgPer(v) { LG.per = v; var r = ledgerRange(v); if (r) { $('lgFrom').value = r[0]; $('lgTo').value = r[1]; lgLoad(); } }
+function lgLoad() {
+  LG.from = $('lgFrom').value; LG.to = $('lgTo').value; LG.test = $('lgTest').checked;
+  loading($('lgBody'));
+  call('revenueReport', { from: LG.from, to: LG.to, include_test: LG.test }).then(function (d) {
+    LG.data = d;
+    if (!$('lgBody')) return;
+    if (d.sheet_url) setHtml('lgSheet', '<a class="btn sm light" target="_blank" href="' + esc(d.sheet_url) + '">📄 Mở sổ trên Google Sheet</a>');
+    var t = d.totals;
+    var k = function (l, v, c) { return '<div class="card kpi"><span class="l">' + l + '</span><span class="v"' + (c ? ' style="color:' + c + '"' : '') + '>' + v + '</span></div>'; };
+    var grp = function (title, arr) {
+      return '<div class="card"><h3>' + title + '</h3>' + (arr.length ? '<table class="list"><tr><th>Kỳ</th><th>Số GD</th><th>Thu</th><th>Hoàn</th><th>Thuần</th></tr>' + arr.map(function (g) {
+        return '<tr><td>' + esc(g.ky) + '</td><td>' + g.so_gd + '</td><td>' + fmtVnd(g.thu) + '</td><td>' + (g.hoan ? fmtVnd(g.hoan) : '—') + '</td><td><b>' + fmtVnd(g.thuan) + '</b></td></tr>';
+      }).join('') + '</table>' : '<p class="muted small">Không có.</p>') + '</div>';
+    };
+    $('lgBody').innerHTML = '<div class="grid g4">' + k('Doanh thu thuần (thật)', fmtVnd(t.thuan)) + k('Tiền thu (thật)', fmtVnd(t.thu)) + k('Đã hoàn tiền', fmtVnd(t.hoan), t.hoan ? 'var(--die)' : '') + k('Số giao dịch thật', t.so_gd) + '</div>' +
+      '<p class="small muted">Giao dịch thử trong kỳ (không tính): ' + t.so_gd_test + ' giao dịch, ' + fmtVnd(t.thu_test) + '.</p>' +
+      '<div class="grid g2" style="margin-top:12px">' + grp('Theo tháng', d.by_month) + grp('Theo quý', d.by_quarter) + '</div>' +
+      '<div class="card" style="margin-top:16px"><h3>Chi tiết (' + d.rows.length + ' dòng)</h3><div class="table-scroll"><table class="list"><tr><th>Số CT</th><th>Ngày giờ</th><th>Mã đơn</th><th>Khách</th><th>Gói</th><th>Số tiền</th><th>Hình thức</th><th>Loại</th><th>Mã GD SePay / NH</th><th>Ghi chú</th></tr>' +
+      d.rows.slice().reverse().map(function (r) {
+        return '<tr><td class="small"><b>' + esc(r.so_ct) + '</b></td><td class="small">' + fmtDate(r.thoi_diem_thu, true) + '</td><td class="small">' + esc(r.ma_don) + '</td><td class="small">' + esc(r.ten_khach) + '<div class="muted">' + esc(r.email_khach) + '</div></td>' +
+          '<td class="small">' + esc(r.ten_goi) + '</td><td style="' + (r.so_tien_vnd < 0 ? 'color:var(--die)' : '') + '"><b>' + fmtVnd(r.so_tien_vnd) + '</b></td><td class="small">' + esc(r.hinh_thuc) + (r.nghiep_vu === 'HOAN_TIEN' ? '<div class="chip bad">Hoàn tiền</div>' : '') + '</td>' +
+          '<td>' + (r.loai === 'THU' ? '<span class="chip test">🧪 Thử</span>' : '<span class="chip ok">Thật</span>') + '</td><td class="small">' + esc(r.ma_gd_sepay) + '<div class="muted">' + esc(r.ma_tham_chieu_nh) + '</div></td><td class="small">' + esc(r.ghi_chu) + '</td></tr>';
+      }).join('') + '</table></div></div>';
+  }).catch(function (e) { setHtml('lgBody', '<div class="card">' + esc(e.message) + '</div>'); });
+}
+function csvCell(v) { v = v == null ? '' : String(v); return /[",;\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+function downloadText(name, text, mime) {
+  var blob = new Blob([text], { type: mime || 'text/csv;charset=utf-8' });
+  var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function lgCsv() {
+  var d = LG.data; if (!d) return toast('Hãy bấm Xem trước', 'err');
+  var cols = [['so_ct', 'Số chứng từ'], ['ngay', 'Ngày (giờ VN)'], ['gio', 'Giờ'], ['ma_don', 'Mã đơn'], ['ma_gd_sepay', 'Mã giao dịch SePay'], ['ma_tham_chieu_nh', 'Mã tham chiếu ngân hàng'],
+    ['ten_khach', 'Khách hàng'], ['email_khach', 'Email'], ['ten_goi', 'Gói'], ['so_ngay_vip', 'Số ngày VIP'], ['so_tien_vnd', 'Số tiền (VND)'], ['hinh_thuc', 'Hình thức'],
+    ['loai_vi', 'Loại'], ['nghiep_vu_vi', 'Nghiệp vụ'], ['ghi_chu', 'Ghi chú']];
+  var lines = [cols.map(function (c) { return csvCell(c[1]); }).join(',')];
+  d.rows.forEach(function (r) {
+    var dt = new Date(r.thoi_diem_thu), vn = new Date(dt.getTime() + 7 * 3600000);
+    var o = {}; for (var k in r) o[k] = r[k];
+    o.ngay = isNaN(dt) ? '' : ('0' + vn.getUTCDate()).slice(-2) + '/' + ('0' + (vn.getUTCMonth() + 1)).slice(-2) + '/' + vn.getUTCFullYear();
+    o.gio = isNaN(dt) ? '' : ('0' + vn.getUTCHours()).slice(-2) + ':' + ('0' + vn.getUTCMinutes()).slice(-2);
+    o.loai_vi = r.loai === 'THU' ? 'Thử (không tính)' : 'Thật'; o.nghiep_vu_vi = r.nghiep_vu === 'HOAN_TIEN' ? 'Hoàn tiền' : 'Bán hàng';
+    lines.push(cols.map(function (c) { return csvCell(o[c[0]]); }).join(','));
+  });
+  var t = d.totals;
+  lines.push(''); lines.push(csvCell('Tổng tiền thu (thật)') + ',' + t.thu); lines.push(csvCell('Đã hoàn tiền') + ',' + t.hoan); lines.push(csvCell('Doanh thu thuần (thật)') + ',' + t.thuan);
+  lines.push(csvCell('Kỳ') + ',' + csvCell((d.from || '') + ' đến ' + (d.to || '')));
+  downloadText('So_doanh_thu_' + (d.from || 'all') + '_' + (d.to || '') + '.csv', '\ufeff' + lines.join('\r\n'));
+}
+
+/* Hoàn tiền / đổi thật–thử từ tab Giao dịch */
+function adRefund(code, amount) {
+  modal('<h2>↩️ Hoàn tiền đơn ' + esc(code) + '</h2><p class="small muted">Ghi 1 dòng âm vào Sổ doanh thu (nghiệp vụ Hoàn tiền). Web không tự chuyển tiền: bạn tự chuyển khoản trả khách rồi ghi lại ở đây.</p>' +
+    '<label>Số tiền hoàn (đồng)</label><input type="number" id="rfAmt" value="' + Number(amount || 0) + '"><label>Mã giao dịch chuyển trả (nếu có)</label><input type="text" id="rfRef">' +
+    '<label>Lý do / ghi chú</label><input type="text" id="rfNote"><label style="margin-top:10px"><input type="checkbox" id="rfRevoke"> Thu hồi số ngày VIP của đơn (khi hoàn toàn bộ)</label>' +
+    '<div class="row" style="margin-top:14px"><button class="btn red" onclick="adRefundRun(' + jsq(code) + ',this)">Ghi hoàn tiền</button><button class="btn ghost" onclick="closeModal()">Hủy</button></div>');
+}
+function adRefundRun(code, b) {
+  busy(b, true);
+  call('adminRefund', { order_code: code, amount: Number($('rfAmt').value), bank_ref: $('rfRef').value, note: $('rfNote').value, revoke_vip: $('rfRevoke').checked })
+    .then(function (r) { closeModal(); toast('Đã ghi hoàn tiền ' + fmtVnd(r.amount) + ' · ' + r.no, 'ok'); adTx(S.txStatus); }).catch(function (e) { busy(b, false); errToast(e); });
+}
+function adSetTest(code, isTest) {
+  if (!confirm(isTest ? 'Chuyển đơn ' + code + ' sang giao dịch THỬ? Số tiền sẽ không tính vào doanh thu.' : 'Chuyển đơn ' + code + ' sang giao dịch THẬT? Số tiền sẽ tính vào doanh thu.')) return;
+  call('adminSetTxTest', { order_code: code, is_test: isTest }).then(function (r) { toast('Đã đổi (' + r.updated + ' dòng sổ)', 'ok'); adTx(S.txStatus); }).catch(errToast);
+}
+
+/* =====================================================================
+ * 🗄️ DỮ LIỆU HỆ THỐNG — xem / sửa / thêm / xóa trực tiếp các bảng
+ * ===================================================================== */
+var DBV = { table: 'Users', q: '', page: 0, data: null, tables: null };
+var DB_HINT = {
+  role: 'USER hoặc ADMIN', status: 'ACTIVE hoặc LOCKED', plan: 'FREE hoặc VIP', vip_expires_at: 'dd/MM/yyyy hoặc dd/MM/yyyy HH:mm (giờ VN)', level: 'A1–C2',
+  gia_vnd: 'Giá (đồng), VD 99000', so_ngay: 'Số ngày VIP', dang_ban: 'TRUE = đang bán, FALSE = ẩn', goi_thu: 'TRUE = gói thử (không tính doanh thu, chỉ Admin/email thử thấy)',
+  noi_bat: 'TRUE = làm nổi bật', thu_tu: 'Số thứ tự hiển thị', ma_goi: 'Mã gói, không dấu, VD 1m, 6m, 1y'
+};
+function adDb() {
+  if (S.params.table) { DBV.table = S.params.table; S.params.table = ''; DBV.page = 0; DBV.q = ''; }
+  var ready = DBV.tables ? Promise.resolve(DBV.tables) : call('dbTables').then(function (t) { DBV.tables = t; return t; });
+  loading($('adBody'));
+  ready.then(function (tables) {
+    var cur = tables.filter(function (t) { return t.table === DBV.table; })[0] || tables[0]; DBV.table = cur.table; DBV.meta = cur;
+    adBody('<div class="row"><select style="max-width:240px" onchange="DBV.table=this.value;DBV.page=0;DBV.q=\'\';adDb()">' + tables.map(function (t) { return '<option value="' + t.table + '"' + (t.table === cur.table ? ' selected' : '') + '>' + esc(t.label) + '</option>'; }).join('') + '</select>' +
+      '<input type="text" id="dbQ" style="max-width:260px" placeholder="Tìm…" value="' + esc(DBV.q) + '" onkeydown="if(event.key===\'Enter\'){DBV.q=this.value;DBV.page=0;dbLoad()}"><button class="btn sm" onclick="DBV.q=$(\'dbQ\').value;DBV.page=0;dbLoad()">Tìm</button><span class="spacer"></span>' +
+      (cur.sheet_url ? '<a class="btn sm light" target="_blank" href="' + esc(cur.sheet_url) + '">📄 Mở trên Google Sheet</a>' : '') + (cur.add ? '<button class="btn sm yellow" onclick="dbEdit(-1)">+ Thêm dòng</button>' : '') + '</div>' +
+      '<p class="small muted">Cột được sửa: ' + (cur.editable.length ? cur.editable.map(esc).join(', ') : '<i>chỉ xem</i>') + '. Mọi thay đổi ghi vào Nhật ký Admin. Nội dung bài học (từ vựng, ngữ pháp, đề thi…) sửa ở tab ✏️ Sửa nội dung hoặc bằng nút ✏️ ngay trên trang học.</p><div id="dbList"></div>');
+    dbLoad();
+  }).catch(adErr);
+}
+function dbShort(v) { v = v == null ? '' : String(v); if (/^\d{4}-\d{2}-\d{2}T/.test(v)) return fmtDate(v, true); return v.length > 80 ? v.substr(0, 77) + '…' : v; }
+function dbLoad() {
+  loading($('dbList'));
+  call('dbList', { table: DBV.table, q: DBV.q, page: DBV.page, per: 50 }).then(function (d) {
+    DBV.data = d;
+    if (!$('dbList')) return;
+    var pages = Math.max(1, Math.ceil(d.total / d.per));
+    $('dbList').innerHTML = '<p class="small muted">' + d.total + ' dòng</p><div class="table-scroll"><table class="list db"><tr><th></th>' + d.headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr>' +
+      d.rows.map(function (r, i) {
+        return '<tr><td class="nowrap">' + (d.editable.length ? '<button class="btn sm" onclick="dbEdit(' + i + ')">Sửa</button>' : '<button class="btn sm ghost" onclick="dbEdit(' + i + ')">Xem</button>') + '</td>' +
+          d.headers.map(function (h) { return '<td class="small">' + esc(dbShort(r[h])) + '</td>'; }).join('') + '</tr>';
+      }).join('') + '</table></div>' +
+      (pages > 1 ? '<div class="row" style="justify-content:center;margin-top:12px"><button class="btn sm ghost" ' + (DBV.page ? '' : 'disabled') + ' onclick="DBV.page--;dbLoad()">◀</button><span class="small">Trang ' + (DBV.page + 1) + ' / ' + pages + '</span><button class="btn sm ghost" ' + (DBV.page < pages - 1 ? '' : 'disabled') + ' onclick="DBV.page++;dbLoad()">▶</button></div>' : '');
+  }).catch(function (e) { setHtml('dbList', esc(e.message)); });
+}
+function dbEdit(i) {
+  var d = DBV.data, isNew = i < 0, r = isNew ? {} : d.rows[i];
+  var canEdit = function (h) { return isNew ? (d.editable.indexOf(h) >= 0 || h === d.key) : d.editable.indexOf(h) >= 0; };
+  modal('<h2>' + (isNew ? 'Thêm dòng' : (d.editable.length ? 'Sửa' : 'Xem')) + ' · ' + esc(DBV.meta.label) + '</h2><form id="dbForm" onsubmit="dbSave(event,' + i + ')">' +
+    d.headers.map(function (h) {
+      var v = r[h] == null ? '' : r[h];
+      if (h === 'vip_expires_at' && v) { var dt = new Date(v); if (!isNaN(dt)) { var vn = new Date(dt.getTime() + 7 * 3600000); v = ('0' + vn.getUTCDate()).slice(-2) + '/' + ('0' + (vn.getUTCMonth() + 1)).slice(-2) + '/' + vn.getUTCFullYear() + ' ' + ('0' + vn.getUTCHours()).slice(-2) + ':' + ('0' + vn.getUTCMinutes()).slice(-2); } }
+      var ed = canEdit(h), s = String(v);
+      var input = s.length > 80 || /\n/.test(s) ? '<textarea name="' + esc(h) + '"' + (ed ? '' : ' readonly style="background:#f1f5f9"') + ' style="min-height:80px">' + esc(s) + '</textarea>'
+        : '<input type="text" name="' + esc(h) + '" value="' + esc(s) + '"' + (ed ? '' : ' readonly style="background:#f1f5f9"') + '>';
+      return '<label>' + (ed ? '' : '🔒 ') + esc(h) + (DB_HINT[h] ? ' <span class="muted" style="font-weight:400">— ' + esc(DB_HINT[h]) + '</span>' : '') + '</label>' + input;
+    }).join('') +
+    '<div class="row" style="margin-top:16px">' + (d.editable.length || isNew ? '<button class="btn" id="dbSaveBtn">💾 Lưu</button>' : '') +
+    (!isNew && d.del ? '<button type="button" class="btn red" onclick="dbDelete(' + i + ')">Xóa dòng</button>' : '') + '<button type="button" class="btn ghost" onclick="closeModal()">Đóng</button></div></form>', true);
+}
+function dbSave(ev, i) {
+  ev.preventDefault();
+  var d = DBV.data, isNew = i < 0, r = isNew ? {} : d.rows[i], vals = {};
+  Array.prototype.forEach.call(document.querySelectorAll('#dbForm [name]'), function (el) { if (!el.readOnly) vals[el.name] = el.value; });
+  var b = $('dbSaveBtn'); busy(b, true);
+  var pr = isNew ? call('dbAdd', { table: DBV.table, values: vals }) : call('dbSave', { table: DBV.table, row: r._row, key: r[d.key], patch: vals });
+  pr.then(function (res) {
+    closeModal(); toast(isNew ? 'Đã thêm' : (res.changed ? 'Đã lưu ' + res.changed + ' ô' : 'Không có thay đổi'), 'ok');
+    if (DBV.table === 'Bang_Gia') call('publicInfo').then(function (inf) { S.info = inf; }).catch(function () { });
+    dbLoad();
+  }).catch(function (e) { busy(b, false); errToast(e); });
+}
+function dbDelete(i) {
+  var d = DBV.data, r = d.rows[i];
+  if (!confirm('Xóa vĩnh viễn dòng ' + r[d.key] + ' khỏi bảng ' + DBV.table + '?')) return;
+  call('dbDelete', { table: DBV.table, row: r._row, key: r[d.key] }).then(function () { closeModal(); toast('Đã xóa', 'ok'); dbLoad(); }).catch(errToast);
+}
+
 /* ---------- Nhập hàng loạt file JSON (content/<cấp>/*.json) ---------- */
 function cmsImportOpen() {
   modal('<h2>📥 Nhập file nội dung</h2><p class="small muted">Chọn một hoặc nhiều file <b>.json</b> trong thư mục <b>content</b> (VD: content/A1/vocab.json, grammar.json…). ' +

@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DeutschMeister — Học tiếng Đức</title>
-  <link rel="stylesheet" href="css/style.css?v=1797866251">
+  <link rel="stylesheet" href="css/style.css?v=1798277579">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -14,8 +14,12 @@
       <a class="logo" href="#" onclick="go(S.user ? 'dashboard' : 'landing'); return false;">
         <span class="flag"></span><span id="siteName"></span>
       </a>
-      <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
-      <nav id="nav"></nav>
+      <div id="userBox"></div>
+    </div>
+    <div class="navrow">
+      <button class="navarr" id="navL" onclick="navScroll(-1)" aria-label="Sang trái">‹</button>
+      <nav id="nav" onscroll="navArrows()"></nav>
+      <button class="navarr" id="navR" onclick="navScroll(1)" aria-label="Sang phải">›</button>
     </div>
   </header>
 
@@ -28,10 +32,10 @@
   <div id="popover" class="popover hidden"></div>
   <div id="toast"></div>
 
-  <script src="config.js?v=1797866251"></script>
-  <script src="js/core.js?v=1797866251"></script>
-  <script src="js/learn.js?v=1797866251"></script>
-  <script src="js/ai.js?v=1797866251"></script>
-  <script src="js/admin.js?v=1797866251"></script>
+  <script src="config.js?v=1798277579"></script>
+  <script src="js/core.js?v=1798277579"></script>
+  <script src="js/learn.js?v=1798277579"></script>
+  <script src="js/ai.js?v=1798277579"></script>
+  <script src="js/admin.js?v=1798277579"></script>
 </body>
 </html>

@@ -56,6 +56,32 @@ function fmtDate(s, withTime) {
 function vnDay() { return Math.floor((Date.now() + 7 * 3600000) / 86400000); }
 function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
 function normText(s) { return String(s || '').toLowerCase().replace(/[.,!?;:„“"'()\-–]/g, ' ').replace(/\s+/g, ' ').trim(); }
+/* ---------------- Thanh tìm kiếm riêng từng trang ----------------
+ * pageSearch(boxId, placeholder): ô tìm; các phần tử có data-s (tạo bằng psData) trong #boxId được lọc.
+ * Không phân biệt hoa/thường, gõ có dấu hay không dấu đều tìm được. Từ khóa được nhớ theo từng trang. */
+function foldText(s) { return normText(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/ß/g, 'ss'); }
+function stripTags(h) { return String(h || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&[a-z]+;/g, ' '); }
+function psData() { return ' data-s="' + esc(foldText(Array.prototype.slice.call(arguments).filter(Boolean).join(' '))) + '"'; }
+function pageSearch(boxId, ph, onInput) {
+  var memo = (S.psMemo && S.psMemo[S.route]) || '';
+  var fn = onInput || 'psFilter(' + jsq(boxId) + ')';
+  return '<div class="page-search"><span class="ps-ic">🔍</span><input type="search" id="psQ" placeholder="' + esc(ph) + '" value="' + esc(memo) + '" oninput="' + fn + '" autocomplete="off" spellcheck="false">' +
+    '<button type="button" class="ps-x" title="Xóa tìm kiếm" onclick="$(\'psQ\').value=\'\';' + fn + ';$(\'psQ\').focus()">✕</button><span class="small muted ps-count" id="psCount"></span></div>';
+}
+function psQuery() { var el = $('psQ'); var v = el ? el.value : ''; S.psMemo = S.psMemo || {}; S.psMemo[S.route] = v; return foldText(v); }
+function psMatch(s, q) { if (!q) return true; s = String(s || ''); return q.split(' ').every(function (w) { return s.indexOf(w) >= 0; }); }
+function psFilter(boxId) {
+  var q = psQuery(), box = $(boxId); if (!box) return;
+  var n = 0, tot = 0;
+  Array.prototype.forEach.call(box.querySelectorAll('[data-s]'), function (el) {
+    tot++; var ok = psMatch(el.getAttribute('data-s'), q);
+    el.style.display = ok ? '' : 'none'; if (ok) n++;
+  });
+  var c = $('psCount'); if (c) c.textContent = q ? n + ' / ' + tot + ' kết quả' : '';
+  var em = $(boxId + 'Empty');
+  if (!em && q && !n) { em = document.createElement('div'); em.id = boxId + 'Empty'; em.className = 'card empty ps-empty'; box.parentNode.insertBefore(em, box.nextSibling); }
+  if (em) { em.style.display = q && !n ? '' : 'none'; em.textContent = 'Không tìm thấy kết quả cho „' + ($('psQ') ? $('psQ').value : '') + '“ trên trang này.'; }
+}
 function artClass(a) { a = String(a || '').toLowerCase(); return a === 'der' || a === 'die' || a === 'das' ? a : ''; }
 
 /* ---------------- Bản dịch tiếng Việt (ẩn/hiện ngay trên trình duyệt, không gọi máy chủ) ---------------- */
@@ -169,6 +195,7 @@ function go(route, params) {
   if (PUBLIC.indexOf(route) < 0 && !S.user) { S.after = { route: route, params: params }; route = 'login'; }
   if (route === 'admin' && (!S.user || S.user.role !== 'ADMIN')) route = 'dashboard';
   S.route = route; S.params = params || {};
+  S.aeHook = null; // trang nào cần tự cập nhật sau khi Admin sửa thì tự đặt lại
   renderNav();
   window.scrollTo(0, 0);
   $('nav').classList.remove('open');
@@ -176,6 +203,24 @@ function go(route, params) {
   try { if (window.google && google.script && google.script.history) google.script.history.replace(null, { r: route }, route); } catch (e) { }
 }
 function toggleNav() { $('nav').classList.toggle('open'); }
+/* Hàng nút chức năng dưới header: cuộn ngang, nút ‹ › hiện khi không đủ chỗ */
+function navScroll(dir) { var n = $('nav'); if (n) n.scrollBy({ left: dir * Math.max(160, n.clientWidth * 0.7), behavior: 'smooth' }); }
+function navArrows() {
+  var n = $('nav'); if (!n) return;
+  var over = n.scrollWidth > n.clientWidth + 2;
+  var l = $('navL'), r = $('navR');
+  if (l) l.classList.toggle('show', over && n.scrollLeft > 2);
+  if (r) r.classList.toggle('show', over && n.scrollLeft + n.clientWidth < n.scrollWidth - 2);
+}
+function navFocusActive() {
+  var n = $('nav'), a = n && n.querySelector('a.active');
+  if (a && n.scrollWidth > n.clientWidth) {
+    var left = a.offsetLeft - n.offsetLeft, right = left + a.offsetWidth;
+    if (left < n.scrollLeft || right > n.scrollLeft + n.clientWidth) n.scrollLeft = Math.max(0, left - 40);
+  }
+  navArrows();
+}
+window.addEventListener('resize', function () { navArrows(); });
 
 var TIMERS = [];
 function addTimer(id) { TIMERS.push(id); return id; }
@@ -184,16 +229,22 @@ function clearTimers() { TIMERS.forEach(function (t) { clearInterval(t); clearTi
 function renderNav() {
   $('siteName').textContent = (S.info && S.info.site_name) || window.SITE_NAME || 'DeutschMeister';
   var a = function (r, label, cls) { return '<a href="#" class="' + (S.route === r ? 'active ' : '') + (cls || '') + '" onclick="go(\'' + r + '\');return false;">' + label + '</a>'; };
-  var h = '';
+  var h = '', ub = '';
   if (!S.user) {
-    h = a('landing', 'Trang chủ') + a('map', 'Bản đồ khóa học') + '<a href="#" onclick="scrollToPricing();return false;">Bảng giá</a>' + a('login', 'Đăng nhập') + a('register', 'Đăng ký miễn phí', 'vip');
+    h = a('landing', '🏠 Trang chủ') + a('map', '🗺️ Bản đồ khóa học') + '<a href="#" onclick="scrollToPricing();return false;">💰 Bảng giá</a>' + a('register', 'Đăng ký miễn phí', 'vip');
+    ub = '<a href="#" class="ub-login' + (S.route === 'login' ? ' active' : '') + '" onclick="go(\'login\');return false;">👤 Đăng nhập</a>';
   } else {
     h = a('dashboard', '🏠 Tổng quan') + a('vocab', 'Từ vựng') + a('grammar', 'Ngữ pháp') + a('verbs', 'Động từ') +
       a('lesen', 'Đọc') + a('hoeren', 'Nghe') + a('sprechen', 'Nói') + a('schreiben', 'Viết') + a('exams', 'Luyện thi') + a('ai', '🤖 Trợ lý AI') + a('map', 'Bản đồ') +
       (S.user.plan === 'VIP' ? '' : a('vip', '⭐ Nâng cấp VIP', 'vip')) +
-      (S.user.role === 'ADMIN' ? a('admin', '⚙️ Admin', 'admin') : '') + a('account', '👤 ' + esc(String(S.user.full_name || '').split(' ').pop()));
+      (S.user.role === 'ADMIN' ? a('admin', '⚙️ Admin', 'admin') : '');
+    var nm = String(S.user.full_name || S.user.email || '').trim();
+    ub = '<a href="#" class="ub-acc' + (S.route === 'account' ? ' active' : '') + '" title="Tài khoản" onclick="go(\'account\');return false;"><span class="ub-av">' + esc((nm.split(' ').pop() || '?').charAt(0).toUpperCase()) + '</span>' +
+      '<span class="ub-name">' + esc(nm.split(' ').pop()) + '</span>' + (S.user.plan === 'VIP' ? '<span class="ub-vip">VIP</span>' : '') + '</a>';
   }
   $('nav').innerHTML = h;
+  var ubx = $('userBox'); if (ubx) ubx.innerHTML = ub;
+  setTimeout(navFocusActive, 0);
 }
 function scrollToPricing() { if (S.route !== 'landing') go('landing'); setTimeout(function () { var p = $('pricing'); if (p) p.scrollIntoView({ behavior: 'smooth' }); }, 300); }
 
@@ -207,6 +258,13 @@ function levelPills(current, fn) {
 }
 function setLevel(lv) { S.level = lv; store('dm_level', lv); }
 
+/* Danh sách gói VIP đang bán (đọc từ tab Bang_Gia trên Google Sheet qua publicInfo) */
+function planList() {
+  var info = S.info || {};
+  if (info.price_list) return info.price_list;
+  var pr = info.prices || {};
+  return Object.keys(pr).map(function (k) { var p = pr[k]; return { key: k, label: p.label, days: p.days, price: p.price, featured: k === '1y' }; });
+}
 function lockedBox(level) {
   return '<div class="card" style="text-align:center"><div style="font-size:40px">🔒</div><h3>Cấp độ ' + esc(level) + ' dành cho học viên VIP</h3>' +
     '<p class="muted">Nâng cấp để mở khóa toàn bộ từ vựng, ngữ pháp, bài đọc/nghe, đề thi và nhiều lượt chấm AI hơn.</p>' +
@@ -242,7 +300,6 @@ function clearSession() { S.token = ''; S.user = null; S.stats = null; S.srs = {
  * ===================================================================== */
 function viewLanding() {
   var info = S.info || {};
-  var prices = info.prices || {};
   var demo = '<div class="demo"><div class="small" style="color:#fde68a;font-weight:700">🤖 DEMO GIÁM KHẢO AI</div>' +
     '<p style="margin:8px 0;color:#fff">Ich <span class="err-major" style="color:#fff;background:rgba(220,38,38,.25)" title="wohnen → wohne">wohnen</span> in Hanoi. Am Wochenende ich <span class="err-major" style="color:#fff;background:rgba(220,38,38,.25)" title="Verb an Position 2: spiele ich">spiele</span> Fußball mit <span class="err-minor" style="color:#fff;background:rgba(245,158,11,.25)" title="meinen Freunden">meine Freunde</span>.</p>' +
     '<div class="small" style="color:#dbe4f0">✔ Ich <b>wohne</b> in Hanoi. Am Wochenende <b>spiele ich</b> Fußball mit <b>meinen Freunden</b>.</div>' +
@@ -251,12 +308,11 @@ function viewLanding() {
     A1: 'Chào hỏi, giới thiệu, mua sắm, giờ giấc', A2: 'Sinh hoạt hằng ngày, kể chuyện quá khứ', B1: 'Công việc, du lịch, nêu ý kiến',
     B2: 'Thảo luận, báo chí, văn bản chuyên môn', C1: 'Học thuật, thuyết trình, lập luận', C2: 'Thành thạo như người bản xứ'
   };
-  var planCards = Object.keys(prices).map(function (k, i) {
-    var p = prices[k];
-    return '<div class="card price-card' + (k === '1y' ? ' best' : '') + '"><h3>' + esc(p.label) + '</h3><div class="price">' + fmtVnd(p.price) + '</div>' +
+  var planCards = planList().filter(function (p) { return !p.is_test; }).map(function (p) {
+    return '<div class="card price-card' + (p.featured ? ' best' : '') + '"><h3>' + esc(p.label) + '</h3><div class="price">' + fmtVnd(p.price) + '</div>' +
       '<div class="muted small">' + p.days + ' ngày · ≈ ' + fmtVnd(Math.round(p.price / p.days * 30)) + '/tháng</div>' +
       '<ul class="check"><li>Mở khóa tất cả cấp độ</li><li>' + ((info.ai_limits || {}).vip || 10) + ' lượt chấm AI mỗi ngày</li><li>Toàn bộ đề thi thử</li><li>Luyện nói với AI không giới hạn chủ đề</li></ul>' +
-      '<button class="btn block ' + (k === '1y' ? 'yellow' : '') + '" onclick="go(S.user ? \'vip\' : \'register\')">Chọn gói</button></div>';
+      '<button class="btn block ' + (p.featured ? 'yellow' : '') + '" onclick="go(S.user ? \'vip\' : \'register\')">Chọn gói</button></div>';
   }).join('');
   app.innerHTML =
     '<section class="hero"><div><span class="chip vip">🇩🇪 A1 → C2 · Goethe · telc · ÖSD · TestDaF</span>' +
@@ -459,14 +515,13 @@ function changePw(b) {
  * NÂNG CẤP VIP (SePay VietQR)
  * ===================================================================== */
 function viewVip() {
-  var prices = (S.info && S.info.prices) || {};
   var u = S.user;
   app.innerHTML = '<h1>⭐ Nâng cấp VIP</h1>' + (u.plan === 'VIP' ? '<div class="banner">Bạn đang là VIP' + (u.vip_expires_at && u.role !== 'ADMIN' ? ' đến <b>' + fmtDate(u.vip_expires_at, true) + '</b>. Mua thêm sẽ được cộng dồn thời hạn.' : '.') + '</div>' : '') +
     '<p class="muted">Thanh toán chuyển khoản qua mã QR (VietQR). Hệ thống tự động kích hoạt VIP sau khi nhận được tiền, thường trong vòng 1 phút.</p>' +
-    '<div class="grid g3" id="vipPlans">' + Object.keys(prices).map(function (k) {
-      var p = prices[k];
-      return '<div class="card price-card' + (k === '1y' ? ' best' : '') + '"><h3>' + esc(p.label) + '</h3><div class="price">' + fmtVnd(p.price) + '</div><div class="muted small">' + p.days + ' ngày</div>' +
-        '<button class="btn block ' + (k === '1y' ? 'yellow' : '') + '" style="margin-top:14px" onclick="createOrder(\'' + k + '\', this)">Thanh toán</button></div>';
+    (u.role === 'ADMIN' ? '<div class="banner small">🧪 Bạn đang dùng tài khoản Admin: mọi đơn tạo ở đây là <b>đơn THỬ</b>, không tính doanh thu. Có thể giả lập đã nhận tiền ở Admin → 💳 Giao dịch.</div>' : '') +
+    '<div class="grid g3" id="vipPlans">' + planList().map(function (p) {
+      return '<div class="card price-card' + (p.featured ? ' best' : '') + '">' + (p.is_test ? '<span class="chip test">🧪 Gói thử — không tính doanh thu</span>' : '') + '<h3>' + esc(p.label) + '</h3><div class="price">' + fmtVnd(p.price) + '</div><div class="muted small">' + p.days + ' ngày</div>' +
+        '<button class="btn block ' + (p.featured ? 'yellow' : '') + '" style="margin-top:14px" onclick="createOrder(' + jsq(p.key) + ', this)">Thanh toán</button></div>';
     }).join('') + '</div><div id="orderBox" style="margin-top:20px"></div>';
 }
 function createOrder(plan, btn) {
@@ -474,7 +529,7 @@ function createOrder(plan, btn) {
   call('createOrder', { plan: plan }).then(function (o) {
     busy(btn, false);
     if (!$('orderBox')) return;
-    $('orderBox').innerHTML = '<div class="card"><h2>Quét mã để thanh toán</h2><div class="qr-box"><img src="' + esc(o.qr_url) + '" alt="QR thanh toán">' +
+    $('orderBox').innerHTML = '<div class="card"><h2>Quét mã để thanh toán' + (o.is_test ? ' <span class="chip test">🧪 Đơn thử — không tính doanh thu</span>' : '') + '</h2><div class="qr-box"><img src="' + esc(o.qr_url) + '" alt="QR thanh toán">' +
       '<div><p>Gói: <b>' + esc(o.plan_label) + '</b></p><p>Ngân hàng: <b>' + esc(o.bank_code) + '</b></p>' +
       '<p>Số tài khoản: <b class="copy" onclick="copyText(' + jsq(o.bank_account_no) + ')">' + esc(o.bank_account_no) + '</b> 📋</p><p>Chủ tài khoản: <b>' + esc(o.bank_account_name) + '</b></p>' +
       '<p>Số tiền: <b class="copy" onclick="copyText(' + jsq(String(o.amount)) + ')">' + fmtVnd(o.amount) + '</b> 📋</p>' +
@@ -509,20 +564,93 @@ function pollOrder(code, minutes) {
 /* =====================================================================
  * GÓP Ý & BÁO LỖI (nút cố định góc dưới phải)
  * ===================================================================== */
+var FB_IMG = null; // ảnh đính kèm góp ý (data URL JPEG đã nén)
+var FB_MAX = 1300000; // giới hạn ~1 MB base64 (máy chủ nhận tối đa 1,4 triệu ký tự)
 function openFeedback() {
   var ctxId = S.params && (S.params.id || S.params.mode) ? (S.params.id || S.params.mode) : '';
+  FB_IMG = null;
+  var shot = S.user ? '<label>Ảnh minh họa (không bắt buộc)</label><div class="fb-shot"><button type="button" class="btn sm" id="fbCap" onclick="fbCapture()">📸 Chụp màn hình trang này</button>' +
+      '<label class="btn sm light" style="margin:0;cursor:pointer">🖼️ Chọn ảnh / chụp bằng camera<input type="file" accept="image/*" id="fbFile" style="display:none" onchange="fbPickFile(this)"></label>' +
+      '<span class="small muted">hoặc dán ảnh (Ctrl+V) vào ô nội dung</span></div><div id="fbPrev"></div>'
+    : '<p class="small muted">Đăng nhập để gửi kèm ảnh chụp màn hình.</p>';
   modal('<h2>💬 Góp ý & Báo lỗi</h2><p class="muted small">Trang hiện tại: <b>' + esc(S.route || 'landing') + '</b>' + (ctxId ? ' · Mã bài: <b>' + esc(ctxId) + '</b>' : '') + ' (tự động đính kèm)</p>' +
     '<div class="pills" id="fbType"><button class="on" data-t="SUGGESTION" onclick="fbSel(this)">💡 Góp ý</button><button data-t="BUG" onclick="fbSel(this)">🐞 Báo lỗi</button></div>' +
     (S.user ? '' : '<label>Email của bạn (để chúng tôi phản hồi)</label><input type="email" id="fbEmail">') +
-    '<label>Nội dung</label><textarea id="fbMsg" placeholder="Bạn muốn góp ý điều gì? Nếu báo lỗi, hãy mô tả lỗi xảy ra ở đâu."></textarea>' +
+    '<label>Nội dung</label><textarea id="fbMsg" placeholder="Bạn muốn góp ý điều gì? Nếu báo lỗi, hãy mô tả lỗi xảy ra ở đâu."' + (S.user ? ' onpaste="fbPaste(event)"' : '') + '></textarea>' + shot +
     '<button class="btn block" style="margin-top:14px" id="fbSend" onclick="sendFeedback(' + jsq(ctxId) + ')">Gửi</button>');
+}
+/* Nén ảnh: cạnh dài tối đa 1600px, JPEG; giảm dần chất lượng/kích thước cho tới khi dưới FB_MAX */
+function fbCompress(src) {
+  return new Promise(function (resolve, reject) {
+    var draw = function (img, w0, h0) {
+      var maxSide = 1600, q = 0.8, out = '';
+      for (var k = 0; k < 8; k++) {
+        var sc = Math.min(1, maxSide / Math.max(w0, h0));
+        var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w0 * sc)); c.height = Math.max(1, Math.round(h0 * sc));
+        var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        out = c.toDataURL('image/jpeg', q);
+        if (out.length - out.indexOf(',') - 1 <= FB_MAX) return resolve(out);
+        if (q > 0.5) q -= 0.1; else maxSide = Math.round(maxSide * 0.8);
+      }
+      reject(new Error('Ảnh quá lớn, hãy chọn ảnh nhỏ hơn.'));
+    };
+    if (src && src.getContext) return draw(src, src.width, src.height); // canvas từ html2canvas
+    var img = new Image();
+    img.onload = function () { draw(img, img.naturalWidth, img.naturalHeight); };
+    img.onerror = function () { reject(new Error('Không đọc được ảnh.')); };
+    img.src = src;
+  });
+}
+function fbSetImage(dataUrl) {
+  FB_IMG = dataUrl;
+  setHtml('fbPrev', dataUrl ? '<div class="fb-prev"><img src="' + dataUrl + '" alt="Ảnh góp ý"><button type="button" class="x" onclick="fbSetImage(null)">✕ Bỏ ảnh</button>' +
+    '<div class="small muted" style="text-align:center;margin-top:4px">' + Math.round((dataUrl.length - dataUrl.indexOf(',') - 1) * 0.75 / 1024) + ' KB</div></div>' : '');
+}
+function fbReadFile(file) {
+  if (!file || !/^image\//.test(file.type)) return toast('Hãy chọn một tệp ảnh.', 'err');
+  if (file.size > 15 * 1024 * 1024) return toast('Ảnh lớn hơn 15 MB, hãy chọn ảnh khác.', 'err');
+  var r = new FileReader();
+  r.onload = function () { fbCompress(r.result).then(fbSetImage).catch(errToast); };
+  r.readAsDataURL(file);
+}
+function fbPickFile(inp) { fbReadFile(inp.files && inp.files[0]); inp.value = ''; }
+function fbPaste(ev) {
+  var items = (ev.clipboardData && ev.clipboardData.items) || [];
+  for (var i = 0; i < items.length; i++) if (/^image\//.test(items[i].type)) { ev.preventDefault(); fbReadFile(items[i].getAsFile()); toast('Đã dán ảnh', 'ok'); return; }
+}
+/* Chụp phần trang đang xem (thư viện html2canvas, tải khi bấm lần đầu). Ẩn hộp góp ý trong lúc chụp. */
+function loadHtml2Canvas() {
+  if (window.html2canvas) return Promise.resolve(window.html2canvas);
+  return new Promise(function (resolve, reject) {
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+    s.onload = function () { window.html2canvas ? resolve(window.html2canvas) : reject(new Error('Không tải được công cụ chụp')); };
+    s.onerror = function () { reject(new Error('Không tải được công cụ chụp màn hình. Hãy dùng "Chọn ảnh".')); };
+    document.head.appendChild(s);
+  });
+}
+function fbCapture() {
+  var b = $('fbCap'); busy(b, true, 'Đang chụp…');
+  loadHtml2Canvas().then(function (h2c) {
+    document.body.classList.add('fb-capturing');
+    var sx = window.scrollX || window.pageXOffset || 0, sy = window.scrollY || window.pageYOffset || 0;
+    return h2c(document.body, {
+      x: sx, y: sy, width: window.innerWidth, height: window.innerHeight, windowWidth: document.documentElement.clientWidth,
+      scale: Math.min(window.devicePixelRatio || 1, 1.5), useCORS: true, logging: false, backgroundColor: '#f6f8fb',
+      ignoreElements: function (el) { return el.id === 'fbBtn' || el.id === 'modalWrap' || el.id === 'toast'; }
+    });
+  }).then(function (canvas) {
+    document.body.classList.remove('fb-capturing');
+    return fbCompress(canvas);
+  }).then(function (url) { fbSetImage(url); busy(b, false); toast('Đã chụp màn hình', 'ok'); })
+    .catch(function (e) { document.body.classList.remove('fb-capturing'); busy(b, false); errToast(e); });
 }
 function fbSel(b) { Array.prototype.forEach.call($('fbType').children, function (x) { x.classList.remove('on'); }); b.classList.add('on'); }
 function sendFeedback(ctxId) {
   var b = $('fbSend'); busy(b, true);
   var type = $('fbType').querySelector('.on').dataset.t;
-  call('submitFeedback', { type: type, message: $('fbMsg').value, email: $('fbEmail') ? $('fbEmail').value : '', page_context: S.route, content_id: ctxId })
-    .then(function () { closeModal(); toast('Cảm ơn bạn đã góp ý! 💛', 'ok'); })
+  call('submitFeedback', { type: type, message: $('fbMsg').value, email: $('fbEmail') ? $('fbEmail').value : '', page_context: S.route, content_id: ctxId, image: FB_IMG || '' })
+    .then(function () { FB_IMG = null; closeModal(); toast('Cảm ơn bạn đã góp ý! 💛', 'ok'); })
     .catch(function (e) { busy(b, false); errToast(e); });
 }
 
@@ -540,7 +668,7 @@ function startPlacement(b) {
     S.pl = { q: d.questions, a: {}, end: Date.now() + d.minutes * 60000 };
     app.innerHTML = '<div class="row"><h1 style="margin:0">Bài test đầu vào</h1><span class="spacer"></span><span class="timer" id="plTimer">10:00</span></div>' +
       d.questions.map(function (q, i) {
-        return '<div class="ex"><div class="q">' + (i + 1) + '. ' + esc(q.question) + ' <span class="chip">' + q.level + '</span></div>' +
+        return '<div class="ex"><div class="q">' + (i + 1) + '. ' + esc(q.question) + ' <span class="chip">' + q.level + '</span>' + aeBtn('Placement', q.id) + '</div>' +
           q.options.map(function (o, j) { return '<button class="opt" data-q="' + esc(q.id) + '" onclick="plPick(this,' + jsq(q.id) + ',' + j + ')">' + esc(o) + '</button>'; }).join('') + '</div>';
       }).join('') + '<button class="btn lg block" id="plSubmit" onclick="submitPlacement()">Nộp bài</button>';
     var t = addTimer(setInterval(function () {
