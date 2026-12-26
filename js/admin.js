@@ -168,6 +168,14 @@ var CMS_HINTS = {
   content_or_audio_url: 'LESEN: dán bài đọc. HOEREN: link file mp3 (để trống → giọng đọc máy đọc transcript)', is_free: 'TRUE / FALSE', image_url: 'Link ảnh (Drive/R2…)', audio_url: 'Link mp3 (để trống → giọng đọc máy)',
   answer_index: 'Số thứ tự đáp án đúng, bắt đầu từ 0', options_json: 'Mảng JSON các đáp án, VD ["A","B","C"]'
 };
+var CMS_ENUM = { article: ['', 'der', 'die', 'das'], is_free: ['TRUE', 'FALSE'], auxiliary: ['haben', 'sein', 'haben/sein'], exam_style: ['Goethe', 'telc', 'ÖSD'] };
+function cmsEnum(h, v, tab) {
+  var a = CMS_ENUM[h].slice();
+  if (h === 'skill') a = tab === 'Reading_Listening' ? ['LESEN', 'HOEREN'] : ['SCHREIBEN', 'SPRECHEN'];
+  if (v && a.indexOf(String(v)) < 0 && a.indexOf(String(v).toUpperCase()) < 0) a.push(String(v));
+  return a;
+}
+CMS_ENUM.skill = [];
 function rowEditor(o) {
   RE = o;
   var r = o.row;
@@ -181,7 +189,9 @@ function rowEditor(o) {
       var field = CMS_LONG.indexOf(h) >= 0 || isJson
         ? '<textarea name="' + h + '" style="min-height:' + (code ? 200 : 80) + 'px;font-family:' + (code ? 'monospace' : 'inherit') + ';font-size:13px">' + esc(v) + '</textarea>' +
         (isJson ? '<button type="button" class="btn sm light" onclick="cmsFormatJson(\'' + h + '\')">Định dạng / kiểm tra JSON</button>' : '')
-        : (h === 'level' ? '<select name="level">' + LEVELS.map(function (l) { return '<option' + (String(v).toUpperCase() === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select>' : '<input type="text" name="' + h + '" value="' + esc(v) + '"' + (h === 'id' && !o.isNew ? ' readonly style="background:#f1f5f9"' : '') + '>');
+        : (h === 'level' ? '<select name="level">' + LEVELS.map(function (l) { return '<option' + (String(v).toUpperCase() === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select>'
+          : CMS_ENUM[h] ? '<select name="' + h + '">' + cmsEnum(h, v, o.tab).map(function (x) { return '<option value="' + esc(x) + '"' + (String(v) === x || String(v).toUpperCase() === x ? ' selected' : '') + '>' + esc(x || '(trống)') + '</option>'; }).join('') + '</select>'
+          : '<input type="text" name="' + h + '" value="' + esc(v) + '"' + (h === 'id' && !o.isNew ? ' readonly' : '') + '>');
       return '<label>' + h + (CMS_HINTS[h] ? ' <span class="muted" style="font-weight:400">— ' + esc(CMS_HINTS[h]) + '</span>' : '') + '</label>' + field;
     }).join('') +
     (o.tab === 'Grammar' ? '<details style="margin-top:10px"><summary class="small">Xem trước lý thuyết</summary><div class="theory" id="cmsPreview"></div></details>' : '') +
@@ -648,7 +658,7 @@ function adSetTestRun(code, isTest) {
  * ===================================================================== */
 var DBV = { table: 'Users', q: '', page: 0, data: null, tables: null };
 var DB_HINT = {
-  role: 'USER hoặc ADMIN', status: 'ACTIVE hoặc LOCKED', plan: 'FREE hoặc VIP', vip_expires_at: 'dd/MM/yyyy hoặc dd/MM/yyyy HH:mm (giờ VN)', trial_expires_at: 'Hạn học thử: dd/MM/yyyy (giờ VN). Để trống = không học thử', level: 'A1–C2',
+  role: 'USER hoặc ADMIN', status: 'ACTIVE hoặc LOCKED', plan: 'FREE hoặc VIP', vip_expires_at: 'Hạn VIP (giờ VN). Bấm × để xóa', trial_expires_at: 'Hạn học thử (giờ VN). Để trống = không học thử', level: 'A1–C2',
   gia_vnd: 'Giá (đồng), VD 99000', so_ngay: 'Số ngày VIP', dang_ban: 'TRUE = đang bán, FALSE = ẩn', goi_thu: 'TRUE = gói thử (không tính doanh thu, chỉ Admin/email thử thấy)',
   noi_bat: 'TRUE = làm nổi bật', thu_tu: 'Số thứ tự hiển thị', ma_goi: 'Mã gói, không dấu, VD 1m, 6m, 1y'
 };
@@ -660,10 +670,21 @@ function adDb() {
     var cur = tables.filter(function (t) { return t.table === DBV.table; })[0] || tables[0]; DBV.table = cur.table; DBV.meta = cur;
     adBody('<div class="row"><select style="max-width:240px" onchange="DBV.table=this.value;DBV.page=0;DBV.q=\'\';adDb()">' + tables.map(function (t) { return '<option value="' + t.table + '"' + (t.table === cur.table ? ' selected' : '') + '>' + esc(t.label) + '</option>'; }).join('') + '</select>' +
       '<input type="text" id="dbQ" style="max-width:260px" placeholder="Tìm…" value="' + esc(DBV.q) + '" onkeydown="if(event.key===\'Enter\'){DBV.q=this.value;DBV.page=0;dbLoad()}"><button class="btn sm" onclick="DBV.q=$(\'dbQ\').value;DBV.page=0;dbLoad()">Tìm</button><span class="spacer"></span>' +
-      (cur.sheet_url ? '<a class="btn sm light" target="_blank" href="' + esc(cur.sheet_url) + '">📄 Mở trên Google Sheet</a>' : '') + (cur.add ? '<button class="btn sm yellow" onclick="dbEdit(-1)">+ Thêm dòng</button>' : '') + '</div>' +
+      (cur.sheet_url ? '<a class="btn sm light" target="_blank" href="' + esc(cur.sheet_url) + '">📄 Mở trên Google Sheet</a>' : '') + '</div>' +
       '<p class="small muted">Cột được sửa: ' + (cur.editable.length ? cur.editable.map(esc).join(', ') : '<i>chỉ xem</i>') + '. Mọi thay đổi ghi vào Nhật ký Admin. Nội dung bài học (từ vựng, ngữ pháp, đề thi…) sửa ở tab ✏️ Sửa nội dung hoặc bằng nút ✏️ ngay trên trang học.</p><div id="dbList"></div>');
     dbLoad();
   }).catch(adErr);
+}
+var DB_HIDE = ['user_id', 'tx_id', 'fb_id', 'log_id', 'token', 'password_hash', 'password_salt', 'image_id'];
+var DB_DATE = ['vip_expires_at', 'trial_expires_at'];
+var DB_ENUM = { role: ['USER', 'ADMIN'], status: ['ACTIVE', 'LOCKED'], plan: ['FREE', 'VIP'], level: ['', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'], dang_ban: ['TRUE', 'FALSE'], goi_thu: ['TRUE', 'FALSE'], noi_bat: ['TRUE', 'FALSE'] };
+function dbCols(d) { return d.headers.filter(function (h) { return DB_HIDE.indexOf(h) < 0; }); }
+function dbSel(i) {
+  DBV.sel = i;
+  Array.prototype.forEach.call(document.querySelectorAll('#dbTable tr[data-i]'), function (tr) { tr.classList.toggle('sel', Number(tr.getAttribute('data-i')) === i); });
+  var r = DBV.data && DBV.data.rows[i];
+  Array.prototype.forEach.call(document.querySelectorAll('.db-tools .need-sel'), function (b) { b.disabled = !r; });
+  setHtml('dbSelInfo', r ? 'Đã chọn: <b>' + esc(dbShort(r.email || r.ten_goi || r.order_code || r.so_ct || r.message || r[DBV.data.key])) + '</b>' : 'Bấm vào một dòng để chọn');
 }
 function dbShort(v) { v = v == null ? '' : String(v); if (/^\d{4}-\d{2}-\d{2}T/.test(v)) return fmtDate(v, true); return v.length > 80 ? v.substr(0, 77) + '…' : v; }
 function dbLoad() {
@@ -672,24 +693,32 @@ function dbLoad() {
     DBV.data = d;
     if (!$('dbList')) return;
     var pages = Math.max(1, Math.ceil(d.total / d.per));
-    $('dbList').innerHTML = '<p class="small muted">' + d.total + ' dòng</p><div class="table-scroll"><table class="list db"><tr><th></th>' + d.headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr>' +
+    var cols = dbCols(d);
+    DBV.sel = -1;
+    $('dbList').innerHTML = '<div class="db-tools row"><button class="btn sm need-sel" disabled onclick="dbEdit(DBV.sel)">' + (d.editable.length ? '✏️ Sửa' : '👁 Xem') + '</button>' +
+      (d.del ? '<button class="btn sm red need-sel" disabled onclick="dbDelete(DBV.sel)">🗑 Xóa</button>' : '') + (d.add ? '<button class="btn sm yellow" onclick="dbEdit(-1)">➕ Thêm dòng</button>' : '') +
+      '<span class="small muted" id="dbSelInfo">Bấm vào một dòng để chọn</span><span class="spacer"></span><span class="small muted">' + d.total + ' dòng</span></div>' +
+      '<div class="table-scroll"><table class="list db" id="dbTable"><tr>' + cols.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr>' +
       d.rows.map(function (r, i) {
-        return '<tr><td class="nowrap">' + (d.editable.length ? '<button class="btn sm" onclick="dbEdit(' + i + ')">Sửa</button>' : '<button class="btn sm ghost" onclick="dbEdit(' + i + ')">Xem</button>') + '</td>' +
-          d.headers.map(function (h) { return '<td class="small">' + esc(dbShort(r[h])) + '</td>'; }).join('') + '</tr>';
+        return '<tr data-i="' + i + '" onclick="dbSel(' + i + ')" ondblclick="dbSel(' + i + ');dbEdit(' + i + ')">' + cols.map(function (h) { return '<td class="small">' + esc(dbShort(r[h])) + '</td>'; }).join('') + '</tr>';
       }).join('') + '</table></div>' +
       (pages > 1 ? '<div class="row" style="justify-content:center;margin-top:12px"><button class="btn sm ghost" ' + (DBV.page ? '' : 'disabled') + ' onclick="DBV.page--;dbLoad()">◀</button><span class="small">Trang ' + (DBV.page + 1) + ' / ' + pages + '</span><button class="btn sm ghost" ' + (DBV.page < pages - 1 ? '' : 'disabled') + ' onclick="DBV.page++;dbLoad()">▶</button></div>' : '');
   }).catch(function (e) { setHtml('dbList', esc(e.message)); });
 }
 function dbEdit(i) {
+  if (i === undefined || i === null || (i >= 0 && !(DBV.data && DBV.data.rows[i]))) return toast('Hãy chọn một dòng trước.', 'err');
   var d = DBV.data, isNew = i < 0, r = isNew ? {} : d.rows[i];
   var canEdit = function (h) { return isNew ? (d.editable.indexOf(h) >= 0 || h === d.key) : d.editable.indexOf(h) >= 0; };
   modal('<h2>' + (isNew ? 'Thêm dòng' : (d.editable.length ? 'Sửa' : 'Xem')) + ' · ' + esc(DBV.meta.label) + '</h2><form id="dbForm" onsubmit="dbSave(event,' + i + ')">' +
-    d.headers.map(function (h) {
+    d.headers.filter(function (h) { return DB_HIDE.indexOf(h) < 0 || canEdit(h); }).map(function (h) {
       var v = r[h] == null ? '' : r[h];
-      if (h === 'vip_expires_at' && v) { var dt = new Date(v); if (!isNaN(dt)) { var vn = new Date(dt.getTime() + 7 * 3600000); v = ('0' + vn.getUTCDate()).slice(-2) + '/' + ('0' + (vn.getUTCMonth() + 1)).slice(-2) + '/' + vn.getUTCFullYear() + ' ' + ('0' + vn.getUTCHours()).slice(-2) + ':' + ('0' + vn.getUTCMinutes()).slice(-2); } }
-      var ed = canEdit(h), s = String(v);
-      var input = s.length > 80 || /\n/.test(s) ? '<textarea name="' + esc(h) + '"' + (ed ? '' : ' readonly style="background:#f1f5f9"') + ' style="min-height:80px">' + esc(s) + '</textarea>'
-        : '<input type="text" name="' + esc(h) + '" value="' + esc(s) + '"' + (ed ? '' : ' readonly style="background:#f1f5f9"') + '>';
+      var ed = canEdit(h), s = String(v), ro = ed ? '' : ' readonly';
+      var input;
+      if (DB_DATE.indexOf(h) >= 0 && ed) input = '<input type="datetime-local" name="' + esc(h) + '" data-kind="date" value="' + esc(toDtLocal(v)) + '">';
+      else if (/^\d{4}-\d{2}-\d{2}T/.test(s)) input = '<input type="text" name="' + esc(h) + '" value="' + esc(fmtDate(s, true)) + '"' + ro + '>';
+      else if (DB_ENUM[h] && ed) { var opts = DB_ENUM[h].slice(); if (s && opts.indexOf(s.toUpperCase()) < 0) opts.push(s); input = '<select name="' + esc(h) + '">' + opts.map(function (o) { return '<option value="' + esc(o) + '"' + (String(s).toUpperCase() === o ? ' selected' : '') + '>' + esc(o || '(trống)') + '</option>'; }).join('') + '</select>'; }
+      else input = s.length > 80 || /\n/.test(s) ? '<textarea name="' + esc(h) + '"' + ro + ' style="min-height:80px">' + esc(s) + '</textarea>'
+        : '<input type="text" name="' + esc(h) + '" value="' + esc(s) + '"' + ro + '>';
       return '<label>' + (ed ? '' : '🔒 ') + esc(h) + (DB_HINT[h] ? ' <span class="muted" style="font-weight:400">— ' + esc(DB_HINT[h]) + '</span>' : '') + '</label>' + input;
     }).join('') +
     '<div class="row" style="margin-top:16px">' + (d.editable.length || isNew ? '<button class="btn" id="dbSaveBtn">💾 Lưu</button>' : '') +
@@ -698,7 +727,7 @@ function dbEdit(i) {
 function dbSave(ev, i) {
   ev.preventDefault();
   var d = DBV.data, isNew = i < 0, r = isNew ? {} : d.rows[i], vals = {};
-  Array.prototype.forEach.call(document.querySelectorAll('#dbForm [name]'), function (el) { if (!el.readOnly) vals[el.name] = el.value; });
+  Array.prototype.forEach.call(document.querySelectorAll('#dbForm [name]'), function (el) { if (!el.readOnly) vals[el.name] = el.getAttribute('data-kind') === 'date' ? fromDtLocal(el.value) : el.value; });
   var b = $('dbSaveBtn'); busy(b, true);
   var pr = isNew ? call('dbAdd', { table: DBV.table, values: vals }) : call('dbSave', { table: DBV.table, row: r._row, key: r[d.key], patch: vals });
   pr.then(function (res) {
