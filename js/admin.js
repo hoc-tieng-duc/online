@@ -78,8 +78,8 @@ function adUserDetail(id) {
       '<div class="row" style="margin-top:8px"><input type="number" id="adDays" placeholder="Số ngày" style="max-width:110px"><input type="number" id="adAmt" placeholder="Số tiền đã thu (đ)" style="max-width:170px"><button class="btn sm" onclick="adVip(' + jsq(u.user_id) + ',Number($(\'adDays\').value))">Cộng</button></div>' +
       '<div class="row small" style="margin-top:6px"><input type="text" id="adPayNote" placeholder="Ghi chú thu tiền (VD: CK sai nội dung, mã GD…)" style="flex:1"><label style="margin:0"><input type="checkbox" id="adPayTest"> Là giao dịch thử</label></div>' +
       '<p class="small muted">Có nhập số tiền đã thu → ghi vào Sổ doanh thu. Để trống = tặng VIP, không ghi doanh thu.</p>' +
-      '<div class="row" style="margin-top:8px"><button class="btn sm ghost" onclick="if(confirm(\'Hủy VIP của người này?\'))adVip(' + jsq(u.user_id) + ',0)">Hủy VIP</button>' +
-      (d.status === 'LOCKED' ? '<button class="btn sm green" onclick="adStatus(' + jsq(u.user_id) + ',\'ACTIVE\')">Mở khóa</button>' : '<button class="btn sm red" onclick="if(confirm(\'Khóa tài khoản này?\'))adStatus(' + jsq(u.user_id) + ',\'LOCKED\')">Khóa tài khoản</button>') + '</div>' +
+      '<div class="row" style="margin-top:8px"><button class="btn sm ghost" onclick="uiConfirm(\'Hủy VIP của người này?\',{danger:true,ok:\'Hủy VIP\'}).then(function(k){if(k)adVip(' + jsq(u.user_id) + ',0)})">Hủy VIP</button>' +
+      (d.status === 'LOCKED' ? '<button class="btn sm green" onclick="adStatus(' + jsq(u.user_id) + ',\'ACTIVE\')">Mở khóa</button>' : '<button class="btn sm red" onclick="uiConfirm(\'Khóa tài khoản này? Người dùng sẽ không đăng nhập được.\',{danger:true,ok:\'Khóa tài khoản\'}).then(function(k){if(k)adStatus(' + jsq(u.user_id) + ',\'LOCKED\')})">Khóa tài khoản</button>') + '</div>' +
       '<h3 style="margin-top:16px">Giao dịch</h3>' + (d.transactions.length ? '<table class="list">' + d.transactions.map(function (t) { return '<tr><td class="small">' + esc(t.order_code) + '</td><td>' + fmtVnd(t.amount_vnd) + '</td><td><span class="chip ' + (t.status === 'PAID' ? 'ok' : '') + '">' + esc(t.status) + '</span></td><td class="small">' + fmtDate(t.paid_at || t.created_at) + '</td></tr>'; }).join('') + '</table>' : '<p class="muted small">Chưa có.</p>') + '</div></div>' +
       '<h3 style="margin-top:16px">Bài nộp AI gần nhất</h3>' + (d.ai_logs.length ? d.ai_logs.map(function (l) {
         return '<details class="card" style="padding:10px 14px;margin:6px 0"><summary>' + esc(l.skill) + ' · ' + esc(l.prompt_id || 'Tự do') + ' · <b>' + esc(l.ai_score) + ' điểm</b> · ' + fmtDate(l.created_at, true) + '</summary><p style="white-space:pre-wrap" class="small">' + esc(l.submission) + '</p></details>';
@@ -117,12 +117,18 @@ function adTx(status) {
   }).catch(adErr);
 }
 function adHideTx(id, hide) {
-  if (hide && !confirm('Ẩn giao dịch này khỏi danh sách? (Không xóa, xem lại ở bộ lọc "Đã ẩn".)')) return;
+  (hide ? uiConfirm('Ẩn giao dịch này khỏi danh sách?\n(Không xóa, xem lại ở bộ lọc "Đã ẩn".)', { ok: '🙈 Ẩn' }) : Promise.resolve(true)).then(function (k) { if (k) adHideTxRun(id, hide); });
+}
+function adHideTxRun(id, hide) {
   call('adminHideTx', { tx_id: id, hide: hide }).then(function () { toast(hide ? 'Đã ẩn giao dịch' : 'Đã hiện lại giao dịch', 'ok'); adTx(S.txStatus); }).catch(errToast);
 }
 function adMarkPaid(code) {
-  if (!confirm('Chỉ xác nhận khi bạn đã kiểm tra tài khoản ngân hàng và thấy tiền của đơn ' + code + '. Tiếp tục?')) return;
-  call('adminMarkPaid', { order_code: code }).then(function (r) { toast('Đã kích hoạt VIP cho đơn ' + code + (r.ledger_no ? ' · sổ ' + r.ledger_no : ''), 'ok'); adTx(S.txStatus); }).catch(errToast);
+  uiConfirm('Chỉ xác nhận khi bạn đã kiểm tra tài khoản ngân hàng và thấy tiền của đơn ' + code + '. Tiếp tục?', { ok: 'Xác nhận đã nhận tiền' }).then(function (k) {
+    if (!k) return;
+    call('adminMarkPaid', { order_code: code }).then(function (r) {
+      paySuccessDialog({ order_code: code, vip_until: fmtDate(r.vip_expires_at, true) }).then(function () { adTx(S.txStatus); });
+    }).catch(errToast);
+  });
 }
 
 /* ---------------------------- Live CMS ---------------------------- */
@@ -202,8 +208,10 @@ function cmsSave(ev) {
     .catch(function (e) { busy(b, false); errToast(e); });
 }
 function cmsDelete(id) {
-  if (!confirm('Xóa vĩnh viễn dòng ' + id + '?')) return;
   var o = RE;
+  uiConfirm('Xóa vĩnh viễn dòng ' + id + '?', { danger: true, ok: '🗑 Xóa' }).then(function (k) { if (k) cmsDeleteRun(o, id); });
+}
+function cmsDeleteRun(o, id) {
   call('cmsDelete', { tab: o.tab, id: id }).then(function () { closeModal(); toast('Đã xóa', 'ok'); contentChanged(); if (o.onSaved) o.onSaved(null); }).catch(errToast);
 }
 
@@ -382,8 +390,9 @@ function aeAddAfter() {
   aeItemEditor(AE.tab, AE.d, p);
 }
 function aeDeleteItem() {
-  if (!confirm('Xóa câu này khỏi bài? Không hoàn tác được (trừ khi sửa lại tay).')) return;
-  aeWrite(function (loc) { loc.holder.splice(loc.index, 1); }, 'Đã xóa câu');
+  uiConfirm('Xóa câu này khỏi bài? Không hoàn tác được (trừ khi sửa lại tay).', { danger: true, ok: '🗑 Xóa câu' }).then(function (k) {
+    if (k) aeWrite(function (loc) { loc.holder.splice(loc.index, 1); }, 'Đã xóa câu');
+  });
 }
 
 /* ---------------------------- Góp ý ---------------------------- */
@@ -423,7 +432,7 @@ function adSettings() {
     S.cfgOrig = {}; rows.forEach(function (r) { S.cfgOrig[r.key] = r.value; });
     adBody('<div class="grid g2"><div class="card"><h3>🔗 Webhook SePay</h3><p class="small muted">Dán URL này vào SePay → Tích hợp Webhooks → URL nhận webhook. Kiểu chứng thực chọn “Không cần chứng thực” vì token bí mật đã nằm trong URL (Apps Script không đọc được header).</p>' +
       (wh.url ? '<p><code class="k" id="whUrl">' + esc(wh.url) + '</code></p><button class="btn sm" onclick="copyText($(\'whUrl\').textContent)">📋 Sao chép</button> ' : '<p class="muted">Chưa có token.</p>') +
-      '<button class="btn sm ghost" onclick="if(confirm(\'Tạo token mới sẽ làm URL cũ hết hiệu lực. Bạn phải cập nhật lại trên SePay. Tiếp tục?\'))adNewToken()">🔄 Tạo token mới</button>' +
+      '<button class="btn sm ghost" onclick="uiConfirm(\'Tạo token mới sẽ làm URL cũ hết hiệu lực. Bạn phải cập nhật lại trên SePay. Tiếp tục?\',{danger:true,ok:\'Tạo token mới\'}).then(function(k){if(k)adNewToken()})">🔄 Tạo token mới</button>' +
       '<p class="small muted" style="margin-top:10px">URL Web App: ' + esc(wh.app_url || '(chưa triển khai)') + '</p></div>' +
       '<div class="card"><h3>🧪 Kiểm tra</h3><div class="row"><button class="btn sm" onclick="adTestEmail(this)">Gửi email thử</button><button class="btn sm" onclick="adTestAi(this)">Gọi thử AI</button></div><div id="testOut" class="small" style="margin-top:10px"></div>' +
       '<h3 style="margin-top:18px">🔑 Đổi mật khẩu Admin</h3><label>Mật khẩu hiện tại</label><input type="password" id="admOld"><label>Mật khẩu mới</label><input type="password" id="admNew">' +
@@ -503,22 +512,38 @@ function adTestOrderCreate(plan, b) {
     busy(b, false);
     setHtml('toBox', '<div class="card" style="margin-top:12px"><div class="qr-box"><img src="' + esc(o.qr_url) + '" alt="QR"><div><p>Mã đơn: <b>' + esc(o.order_code) + '</b> <span class="chip test">🧪 THỬ</span></p>' +
       '<p>Số tiền: <b>' + fmtVnd(o.amount) + '</b></p><p>Nội dung CK: <b class="copy" onclick="copyText(' + jsq(o.transfer_content) + ')">' + esc(o.transfer_content) + '</b> 📋</p>' +
-      '<p id="toStatus" class="small">⏳ Đang chờ thanh toán…</p><button class="btn yellow" onclick="adSimulate(' + jsq(o.order_code) + ',this)">⚡ Giả lập đã nhận tiền</button></div></div></div>');
+      '<p id="toStatus" class="small">⏳ Đang chờ thanh toán… (tự kiểm tra mỗi 5 giây)</p><button class="btn yellow" id="toSim" onclick="adSimulate(' + jsq(o.order_code) + ',this)">⚡ Giả lập đã nhận tiền</button></div></div></div>');
+    S.testOrder = { code: o.order_code, amount: o.amount, done: false };
     var end = Date.now() + 30 * 60000;
     var t = addTimer(setInterval(function () {
-      if (!$('toStatus') || Date.now() > end) return clearInterval(t);
-      call('checkOrder', { order_code: o.order_code }).then(function (r) { if (r.status === 'PAID') { clearInterval(t); setHtml('toStatus', '✅ Đã thanh toán — đơn thử đã mở VIP, sổ ghi loại THU.'); } }).catch(function () { });
+      if (!$('toStatus') || Date.now() > end || !S.testOrder || S.testOrder.code !== o.order_code || S.testOrder.done) return clearInterval(t);
+      call('checkOrder', { order_code: o.order_code }).then(function (r) {
+        if (r.status === 'PAID') { clearInterval(t); testOrderPaid(o.order_code, o.amount, r.user ? r.user.vip_expires_at : '', ''); }
+      }).catch(function () { });
     }, 5000));
   }).catch(function (e) { busy(b, false); errToast(e); });
 }
+/* Đơn thử đã thanh toán (qua SePay thật hoặc giả lập): báo rõ, bỏ nút giả lập, cho đóng hộp */
+function testOrderPaid(code, amount, vipUntil, ledgerNo) {
+  if (S.testOrder && S.testOrder.code === code) { if (S.testOrder.done) return; S.testOrder.done = true; }
+  setHtml('toStatus', '<span class="pay-ok">✅ Đã thanh toán' + (ledgerNo ? ' · số chứng từ ' + esc(ledgerNo) : '') + '</span>');
+  var sim = $('toSim'); if (sim) sim.outerHTML = '<button class="btn green" onclick="closeModal();adAfterTestPaid()">✓ Xong, đóng lại</button>';
+  refreshMe().catch(function () { });
+  paySuccessDialog({ order_code: code, amount: amount, vip_until: vipUntil ? fmtDate(vipUntil, true) : '', is_test: true, ok: 'Đóng' }).then(function () {
+    if ($('toStatus')) { closeModal(); adAfterTestPaid(); }
+  });
+}
+function adAfterTestPaid() { if (S.route === 'admin' && S.params.tab === 'tx') adTx(S.txStatus); }
 function adSimulate(code, b) {
-  if (!confirm('Giả lập đơn THỬ ' + code + ' đã nhận tiền? (Không cộng doanh thu)')) return;
-  busy(b, true);
-  call('adminSimulatePay', { order_code: code }).then(function (r) {
-    busy(b, false); toast('Đã giả lập thanh toán · sổ ' + r.ledger_no, 'ok');
-    if ($('toStatus')) setHtml('toStatus', '✅ Đã thanh toán (giả lập) · số chứng từ ' + esc(r.ledger_no));
-    else if (S.route === 'admin' && S.params.tab === 'tx') adTx(S.txStatus);
-  }).catch(function (e) { busy(b, false); errToast(e); });
+  uiConfirm('Giả lập đơn THỬ ' + code + ' đã nhận tiền? (Không cộng doanh thu)', { ok: '⚡ Giả lập' }).then(function (k) {
+    if (!k) return;
+    busy(b, true);
+    call('adminSimulatePay', { order_code: code }).then(function (r) {
+      busy(b, false);
+      if ($('toStatus')) testOrderPaid(code, S.testOrder && S.testOrder.code === code ? S.testOrder.amount : 0, r.vip_expires_at, r.ledger_no);
+      else { paySuccessDialog({ order_code: code, vip_until: fmtDate(r.vip_expires_at, true), is_test: true }); if (S.route === 'admin' && S.params.tab === 'tx') adTx(S.txStatus); }
+    }).catch(function (e) { busy(b, false); errToast(e); });
+  });
 }
 
 /* =====================================================================
@@ -612,7 +637,9 @@ function adRefundRun(code, b) {
     .then(function (r) { closeModal(); toast('Đã ghi hoàn tiền ' + fmtVnd(r.amount) + ' · ' + r.no, 'ok'); adTx(S.txStatus); }).catch(function (e) { busy(b, false); errToast(e); });
 }
 function adSetTest(code, isTest) {
-  if (!confirm(isTest ? 'Chuyển đơn ' + code + ' sang giao dịch THỬ? Số tiền sẽ không tính vào doanh thu.' : 'Chuyển đơn ' + code + ' sang giao dịch THẬT? Số tiền sẽ tính vào doanh thu.')) return;
+  uiConfirm(isTest ? 'Chuyển đơn ' + code + ' sang giao dịch THỬ? Số tiền sẽ không tính vào doanh thu.' : 'Chuyển đơn ' + code + ' sang giao dịch THẬT? Số tiền sẽ tính vào doanh thu.').then(function (k) { if (k) adSetTestRun(code, isTest); });
+}
+function adSetTestRun(code, isTest) {
   call('adminSetTxTest', { order_code: code, is_test: isTest }).then(function (r) { toast('Đã đổi (' + r.updated + ' dòng sổ)', 'ok'); adTx(S.txStatus); }).catch(errToast);
 }
 
@@ -682,7 +709,9 @@ function dbSave(ev, i) {
 }
 function dbDelete(i) {
   var d = DBV.data, r = d.rows[i];
-  if (!confirm('Xóa vĩnh viễn dòng ' + r[d.key] + ' khỏi bảng ' + DBV.table + '?')) return;
+  uiConfirm('Xóa vĩnh viễn dòng ' + r[d.key] + ' khỏi bảng ' + DBV.table + '?', { danger: true, ok: '🗑 Xóa' }).then(function (k) { if (k) dbDeleteRun(d, r); });
+}
+function dbDeleteRun(d, r) {
   call('dbDelete', { table: DBV.table, row: r._row, key: r[d.key] }).then(function () { closeModal(); toast('Đã xóa', 'ok'); dbLoad(); }).catch(errToast);
 }
 

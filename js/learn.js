@@ -555,7 +555,9 @@ function initOrderDrag() {
 function finishExercises() {
   if (!EX) return;
   var n = EX.items.length, answered = Object.keys(EX.res).length;
-  if (answered < n && !confirm('Bạn mới làm ' + answered + '/' + n + ' câu. Vẫn lưu điểm?')) return;
+  if (answered < n && !EX.okPartial) {
+    return uiConfirm('Bạn mới làm ' + answered + '/' + n + ' câu. Vẫn lưu điểm?', { ok: 'Vẫn lưu điểm', cancel: 'Làm tiếp' }).then(function (k) { if (k) { EX.okPartial = true; finishExercises(); EX.okPartial = false; } });
+  }
   var correct = Object.keys(EX.res).filter(function (k) { return EX.res[k]; }).length;
   var pct = n ? Math.round(correct * 100 / n) : 0;
   $('exScore').innerHTML = 'Điểm: <b>' + correct + '/' + n + ' (' + pct + '%)</b> · đang lưu…';
@@ -1085,11 +1087,13 @@ function examGradeWriting(sid, btn) {
     $('wrRes_' + sid).innerHTML = renderAiResult(r.result, text) + '<p class="small muted">Còn ' + r.quota.left + '/' + r.quota.limit + ' lượt chấm hôm nay.</p>';
   }).catch(function (e) { busy(btn, false); errToast(e); });
 }
-function submitExam() {
+function submitExam(force) {
   if (!EXAM || EXAM.done) return;
   var pending = EXAM.ex.sections.filter(function (s) { return (s.skill === 'schreiben' || s.skill === 'sprechen') && EXAM.ai[s.id] === undefined; });
   var left = EXAM.end - Date.now();
-  if (left > 0 && pending.length && !confirm('Còn ' + pending.length + ' phần Viết/Nói chưa được AI chấm. Vẫn nộp bài? (Sau khi nộp bạn vẫn có thể chấm các phần này.)')) return;
+  if (force !== true && left > 0 && pending.length) {
+    return uiConfirm('Còn ' + pending.length + ' phần Viết/Nói chưa được AI chấm. Vẫn nộp bài?\n(Sau khi nộp bạn vẫn có thể chấm các phần này.)', { ok: 'Nộp bài', cancel: 'Làm tiếp' }).then(function (k) { if (k) submitExam(true); });
+  }
   EXAM.done = true; clearTimers(); stopSpeak();
   var b = $('exSubmit'); busy(b, true, 'Đang chấm…');
   call('submitExam', { id: EXAM.ex.id, answers: EXAM.a }).then(function (r) {

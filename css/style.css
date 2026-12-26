@@ -400,3 +400,19 @@ table.list.db td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; 
 .fb-prev .x { position: absolute; top: 8px; right: 8px; border: 0; background: rgba(15,23,42,.75); color: #fff; border-radius: 999px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
 .fb-img-admin { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
 body.fb-capturing #fbBtn, body.fb-capturing .modal-wrap { display: none !important; }
+
+/* Hộp thoại trong app (thay alert/confirm) */
+.dlg-wrap { position: fixed; inset: 0; z-index: 300; background: rgba(15,23,42,.45); display: flex; align-items: center; justify-content: center; padding: 16px; animation: dlgFade .12s ease-out; }
+.dlg { background: #fff; border-radius: 16px; max-width: 440px; width: 100%; padding: 22px 22px 18px; box-shadow: 0 20px 60px rgba(0,0,0,.25); text-align: center; animation: dlgPop .16s ease-out; }
+.dlg h3 { margin: 4px 0 8px; color: var(--navy); }
+.dlg-ic { font-size: 38px; line-height: 1; margin-bottom: 6px; }
+.dlg-msg { color: #334155; font-size: 15px; line-height: 1.5; text-align: center; }
+.dlg-msg p { margin: 6px 0; }
+.dlg-btns { display: flex; gap: 10px; justify-content: center; margin-top: 16px; flex-wrap: wrap; }
+.dlg-btns .btn { min-width: 110px; }
+.dlg.success { border-top: 5px solid #16a34a; }
+.dlg.success h3 { color: #15803d; }
+.dlg-copy { width: 100%; margin-top: 8px; font-family: monospace; }
+.pay-ok { color: #15803d; font-weight: 700; }
+@keyframes dlgFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dlgPop { from { transform: scale(.95); opacity: 0; } to { transform: none; opacity: 1; } }

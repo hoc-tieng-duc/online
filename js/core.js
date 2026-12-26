@@ -147,6 +147,54 @@ function modal(html, wide) {
   $('modalWrap').classList.remove('hidden');
 }
 function closeModal() { $('modalWrap').classList.add('hidden'); $('modal').innerHTML = ''; }
+
+/* ---------- Hộp thoại nhỏ trong app (thay cho alert / confirm / prompt của trình duyệt) ----------
+ * uiAlert(msg, opt)   → Promise (bấm Đóng)
+ * uiConfirm(msg, opt) → Promise<true|false>
+ * opt: { title, ok, cancel, danger, icon, html (msg là HTML đã an toàn) }
+ * Nằm trên cả hộp modal đang mở, Esc = hủy, Enter = đồng ý. */
+var DLG = null;
+function uiDialog(msg, opt) {
+  opt = opt || {};
+  if (DLG) dlgClose(false);
+  var wrap = document.createElement('div');
+  wrap.id = 'dlgWrap'; wrap.className = 'dlg-wrap';
+  var body = opt.html ? msg : esc(msg).replace(/\n/g, '<br>');
+  wrap.innerHTML = '<div class="dlg' + (opt.success ? ' success' : '') + '" role="dialog" aria-modal="true">' + (opt.icon ? '<div class="dlg-ic">' + opt.icon + '</div>' : '') +
+    (opt.title ? '<h3>' + esc(opt.title) + '</h3>' : '') + '<div class="dlg-msg">' + body + '</div><div class="dlg-btns">' +
+    (opt.confirm ? '<button type="button" class="btn ghost dlg-cancel">' + esc(opt.cancel || 'Hủy') + '</button>' : '') +
+    '<button type="button" class="btn ' + (opt.danger ? 'red' : opt.success ? 'green' : '') + ' dlg-ok">' + esc(opt.ok || (opt.confirm ? 'Đồng ý' : 'Đóng')) + '</button></div></div>';
+  document.body.appendChild(wrap);
+  return new Promise(function (resolve) {
+    DLG = { wrap: wrap, resolve: resolve, prev: document.activeElement };
+    wrap.querySelector('.dlg-ok').onclick = function () { dlgClose(true); };
+    var c = wrap.querySelector('.dlg-cancel'); if (c) c.onclick = function () { dlgClose(false); };
+    wrap.onclick = function (e) { if (e.target === wrap) dlgClose(!opt.confirm && true); };
+    setTimeout(function () { var b = wrap.querySelector(opt.confirm && opt.danger ? '.dlg-cancel' : '.dlg-ok'); if (b) b.focus(); }, 0);
+  });
+}
+function dlgClose(v) {
+  if (!DLG) return;
+  var d = DLG; DLG = null;
+  if (d.wrap.parentNode) d.wrap.parentNode.removeChild(d.wrap);
+  try { if (d.prev && d.prev.focus) d.prev.focus(); } catch (e) { }
+  d.resolve(v);
+}
+document.addEventListener('keydown', function (e) {
+  if (!DLG) return;
+  if (e.key === 'Escape') { e.preventDefault(); dlgClose(false); }
+  else if (e.key === 'Enter' && !/TEXTAREA/.test((e.target || {}).tagName || '')) { e.preventDefault(); dlgClose(true); }
+}, true);
+function uiAlert(msg, opt) { return uiDialog(msg, Object.assign({ icon: 'ℹ️' }, opt || {})); }
+function uiConfirm(msg, opt) { return uiDialog(msg, Object.assign({ confirm: true, icon: '❓' }, opt || {})); }
+/* Thông báo thanh toán thành công (đơn thật và đơn thử) */
+function paySuccessDialog(o) {
+  o = o || {};
+  var h = '<p>Đơn <b>' + esc(o.order_code || '') + '</b> đã được thanh toán' + (o.amount ? ' (' + fmtVnd(o.amount) + ')' : '') + '.</p>' +
+    (o.vip_until ? '<p>Tài khoản ' + (o.who ? '<b>' + esc(o.who) + '</b> ' : '') + 'là VIP đến <b>' + esc(o.vip_until) + '</b>.</p>' : '') +
+    (o.is_test ? '<p class="small muted">🧪 Đơn THỬ: sổ doanh thu ghi loại THU, không tính doanh thu.</p>' : '');
+  return uiDialog(h, { html: true, success: true, icon: '🎉', title: 'Thanh toán thành công!', ok: o.ok || 'Đóng' });
+}
 function loading(target) { (target || app).innerHTML = '<div class="center-load"><div class="spinner"></div></div>'; }
 function busy(btn, on, text) {
   if (!btn) return;
@@ -155,8 +203,9 @@ function busy(btn, on, text) {
 }
 function copyText(t) {
   var done = function () { toast('Đã sao chép: ' + t, 'ok'); };
-  if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, function () { prompt('Sao chép:', t); });
-  else prompt('Sao chép:', t);
+  var manual = function () { uiAlert('<p>Trình duyệt không cho sao chép tự động. Hãy bôi đen rồi nhấn Ctrl+C (hoặc giữ để sao chép trên điện thoại):</p><input type="text" class="dlg-copy" readonly value="' + esc(t) + '" onfocus="this.select()">', { html: true, icon: '📋', title: 'Sao chép' }); };
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, manual);
+  else manual();
 }
 
 /* ---------------- Phát âm (giọng de-DE của trình duyệt) ---------------- */
@@ -554,6 +603,7 @@ function pollOrder(code, minutes) {
         clearInterval(poll); clearInterval(tick);
         S.cache = {};
         refreshMe().then(function () {
+          paySuccessDialog({ order_code: code, vip_until: fmtDate(S.user.vip_expires_at, true), ok: 'Bắt đầu học' }).then(function () { if (S.route === 'vip') go('dashboard'); });
           setHtml('orderBox', '<div class="card" style="text-align:center"><div style="font-size:50px">🎉</div><h2>Thanh toán thành công!</h2><p>Tài khoản của bạn đã là <b>VIP</b> đến ' + fmtDate(S.user.vip_expires_at, true) + '.</p><button class="btn yellow lg" onclick="go(\'dashboard\')">Bắt đầu học</button></div>');
         });
       }
